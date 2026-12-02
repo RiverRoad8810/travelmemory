@@ -1,0 +1,114 @@
+/* ===== 旅の記録（インサート） ===== */
+.view-journal { max-width: 760px; }
+
+/* ---- コンポーザー ---- */
+.jn-composer { position: relative; display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; }
+.jn-composer .jn-text { border: none; background: transparent; padding: 4px 2px; font-size: 16px; min-height: 72px; resize: vertical; }
+.jn-composer .jn-text:focus { outline: none; }
+.jn-meta { display: flex; flex-wrap: wrap; gap: 8px; }
+.jn-inline { display: flex; align-items: center; gap: 6px; flex: 1 1 180px; min-width: 0; padding: 0 0 0 10px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--muted); }
+.jn-inline:focus-within { border-color: var(--accent); }
+.jn-inline input { border: none; background: transparent; padding: 8px 10px 8px 0; min-width: 0; font-size: 14px; }
+.jn-inline input:focus { outline: none; }
+.jn-when { flex: 0 1 210px; padding-left: 0; }
+.jn-when input { padding-left: 10px; }
+
+.jn-moods { display: flex; flex-wrap: wrap; gap: 4px; }
+.jn-mood { width: 40px; height: 40px; border-radius: 50%; border: 1px solid transparent; background: transparent; font-size: 22px; line-height: 1;
+  cursor: pointer; filter: grayscale(.6); opacity: .65; transition: transform .1s, opacity .15s, filter .15s, background .15s; }
+.jn-mood:hover { opacity: 1; filter: none; background: var(--surface-2); }
+.jn-mood.on { opacity: 1; filter: none; background: var(--accent-2); border-color: var(--accent); transform: scale(1.08); }
+
+.jn-previews { display: flex; flex-wrap: wrap; gap: 8px; }
+.jn-previews[hidden] { display: none; }
+.jn-thumb { position: relative; width: 72px; height: 72px; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-2); flex-shrink: 0; }
+.jn-thumb img, .jn-thumb video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.jn-thumb-x { position: absolute; top: 3px; right: 3px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: none; border-radius: 50%;
+  background: rgba(0,0,0,.6); color: #fff; cursor: pointer; }
+.jn-play { position: absolute; left: 4px; bottom: 4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: rgba(0,0,0,.6); color: #fff; }
+.jn-play .icon { fill: currentColor; }
+.jn-add { display: grid; place-items: center; border: 1.5px dashed var(--border); color: var(--muted); cursor: pointer; }
+.jn-add:hover { color: var(--accent); border-color: var(--accent); }
+
+.jn-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--border); }
+.jn-tip { flex: 1; font-size: 12px; min-width: 0; }
+.jn-post { margin-left: auto; }
+
+.jn-dropmsg { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  border-radius: var(--radius); border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent-2) 92%, transparent);
+  color: var(--accent); font-weight: 700; pointer-events: none; }
+.jn-composer.jn-drag .jn-dropmsg { display: flex; }
+.jn-edit.jn-drag { outline: 2px dashed var(--accent); outline-offset: 6px; border-radius: var(--radius-sm); }
+
+/* ---- 日フィルタ ---- */
+.jn-chips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 10px; margin-bottom: 6px; scrollbar-width: none; }
+.jn-chips::-webkit-scrollbar { display: none; }
+.jn-chips[hidden] { display: none; }
+.jn-chip { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.jn-chip:hover { background: var(--surface-2); }
+.jn-chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.jn-chip-n { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 11px; text-align: center; }
+.jn-chip.on .jn-chip-n { background: color-mix(in srgb, var(--accent-text) 22%, transparent); color: var(--accent-text); }
+
+/* ---- タイムライン ---- */
+.jn-none { padding: 40px 16px; text-align: center; }
+.jn-day { margin-bottom: 22px; }
+.jn-day-head { position: sticky; top: var(--sticky-offset); z-index: 5; display: flex; align-items: baseline; gap: 8px; margin: 0 -4px 10px; padding: 6px 4px;
+  font-size: 16px; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(6px); }
+.jn-day-head small { font-size: 12px; font-weight: 500; }
+.jn-list { list-style: none; margin: 0; padding: 0 0 0 30px; position: relative; }
+.jn-list::before { content: ""; position: absolute; left: 11px; top: 8px; bottom: 8px; width: 2px; border-radius: 2px; background: var(--border); }
+.jn-entry { position: relative; margin-bottom: 12px; }
+.jn-dot { position: absolute; left: -30px; top: 14px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+  background: var(--surface); border: 2px solid var(--accent); }
+.jn-dot:empty::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.jn-dot-mood { font-size: 15px; line-height: 1; }
+
+.jn-card { padding: 12px 14px; min-width: 0; }
+.jn-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.jn-time { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--accent); }
+.jn-place { display: inline-flex; align-items: center; gap: 4px; min-width: 0; flex: 1; color: var(--muted); font-size: 13px; }
+.jn-place span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jn-place:hover { color: var(--accent); text-decoration: underline; }
+.jn-spacer { flex: 1; }
+.jn-edit-btn { width: 32px; height: 32px; margin: -4px -6px -4px 0; color: var(--muted); }
+.jn-body { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.jn-media { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 10px; border-radius: var(--radius-sm); overflow: hidden; }
+.jn-media.two { grid-template-columns: repeat(2, 1fr); }
+.jn-media.one { grid-template-columns: 1fr; }
+.jn-media-item { position: relative; aspect-ratio: 1; padding: 0; border: none; background: var(--surface-2); cursor: zoom-in; overflow: hidden; }
+.jn-media.one .jn-media-item { aspect-ratio: 16 / 10; max-height: 380px; width: 100%; }
+.jn-media.two .jn-media-item { aspect-ratio: 4 / 5; }
+.jn-media-item img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .25s; }
+.jn-media-item:hover img { transform: scale(1.04); }
+.jn-vbadge { position: absolute; right: 6px; bottom: 6px; display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px; border-radius: 999px;
+  background: rgba(0,0,0,.65); color: #fff; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.jn-vbadge .icon { fill: currentColor; }
+
+/* ---- ライトボックス ---- */
+.jn-lightbox { position: fixed; inset: 0; z-index: 150; display: flex; flex-direction: column; background: rgba(0,0,0,.95); color: #fff; animation: fade .15s; }
+.jn-lb-top { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 16px; font-size: 14px; }
+.jn-lb-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 12px; }
+.jn-lb-stage img, .jn-lb-stage video { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; }
+.jn-lb-caption { min-height: 16px; padding: 8px 16px 16px; text-align: center; font-size: 14px; }
+.jn-lb-btn { display: grid; place-items: center; width: 44px; height: 44px; border: none; border-radius: 50%; background: rgba(255,255,255,.12); color: #fff; cursor: pointer; }
+.jn-lb-btn:hover { background: rgba(255,255,255,.24); }
+.jn-lb-prev, .jn-lb-next { position: absolute; top: 50%; transform: translateY(-50%); }
+.jn-lb-prev { left: 12px; }
+.jn-lb-next { right: 12px; }
+.jn-lb-next .icon { transform: scaleX(-1); }
+
+@media (max-width: 600px) {
+  .jn-tip { display: none; }
+  .jn-when { flex: 1 1 100%; }
+  .jn-mood { width: 38px; height: 38px; font-size: 20px; }
+  .jn-list { padding-left: 26px; }
+  .jn-list::before { left: 9px; }
+  .jn-dot { left: -26px; width: 20px; height: 20px; }
+  .jn-dot-mood { font-size: 12px; }
+  .jn-lb-prev, .jn-lb-next { top: auto; bottom: 14px; transform: none; }
+  .jn-lb-caption { padding-bottom: 70px; }
+}

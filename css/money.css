@@ -1,0 +1,183 @@
+/* ===== お金ビュー（クラス接頭辞 mn-） ===== */
+:root {
+  --mn-c-coral: #f04e2a; --mn-c-sky: #2e9bff; --mn-c-sun: #f5b400; --mn-c-mint: #12b5a0;
+  --mn-c-grape: #8b5cf6; --mn-c-pink: #ff4fa3; --mn-c-orange: #ff8a1f; --mn-c-leaf: #43a047;
+  --mn-plus: #12a08e;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --mn-c-coral: #ff7a59; --mn-c-sky: #5cb3ff; --mn-c-sun: #ffd45e; --mn-c-mint: #3ddcc4;
+    --mn-c-grape: #a78bfa; --mn-c-pink: #ff7cbf; --mn-c-orange: #ffa55c; --mn-c-leaf: #7bd67f;
+    --mn-plus: #3ddcc4;
+  }
+}
+:root[data-theme="dark"] {
+  --mn-c-coral: #ff7a59; --mn-c-sky: #5cb3ff; --mn-c-sun: #ffd45e; --mn-c-mint: #3ddcc4;
+  --mn-c-grape: #a78bfa; --mn-c-pink: #ff7cbf; --mn-c-orange: #ffa55c; --mn-c-leaf: #7bd67f;
+  --mn-plus: #3ddcc4;
+}
+/* カテゴリ色は計画タブ（planner.css）と共通 */
+.mn-cat-sight { --cat: var(--pl-cat-sight, var(--sky)); }
+.mn-cat-food  { --cat: var(--pl-cat-food, var(--accent)); }
+.mn-cat-move  { --cat: var(--pl-cat-move, var(--sky)); }
+.mn-cat-stay  { --cat: var(--pl-cat-stay, var(--sky)); }
+.mn-cat-shop  { --cat: var(--pl-cat-shop, var(--accent)); }
+.mn-cat-other { --cat: var(--pl-cat-other, var(--muted)); }
+
+.mn-num { font-variant-numeric: tabular-nums; }
+.mn-dot { display: inline-block; width: 10px; height: 10px; flex-shrink: 0; border-radius: 50%; background: var(--mc, var(--muted)); }
+.mn-dot.big { width: 22px; height: 22px; border: 2px solid var(--ink-line); }
+.mn-small { font-size: 13px; }
+.mn-msg { font-size: 13px; }
+.mn-msg[hidden] { display: none; }
+
+/* ---- ヘッダー・メンバー ---- */
+.mn-head { margin-bottom: 8px; }
+.mn-head-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.mn-head-info { font-size: 13px; font-variant-numeric: tabular-nums; }
+.mn-members-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.mn-member { display: inline-flex; align-items: center; gap: 6px; padding: 3px 12px 3px 8px; border-radius: 999px; background: var(--surface);
+  border: 2px solid var(--border); font-size: 13px; font-weight: 800; }
+.mn-hint-btn { border: none; background: transparent; color: var(--accent); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; padding: 3px 4px; text-align: left; }
+.mn-hint-btn:hover { text-decoration: underline; }
+
+/* ---- レイアウト ---- */
+.mn-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
+.mn-main, .mn-side { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.mn-card { display: flex; flex-direction: column; gap: 12px; }
+.mn-card[hidden] { display: none; }
+.mn-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mn-card-head h3 { font-size: 16px; }
+
+/* ---- 集計 ---- */
+.mn-summary.over { border-color: color-mix(in srgb, var(--danger) 50%, var(--border)); }
+.mn-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.mn-stats .stat { min-width: 0; padding: 8px 10px; }
+.mn-stats .stat b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.01em; }
+.mn-stats .stat.mn-over { background: color-mix(in srgb, var(--danger) 16%, var(--surface)); color: var(--danger); }
+.mn-bar-row { display: flex; flex-direction: column; gap: 4px; }
+.mn-bar-label { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); }
+.mn-bar-label .mn-num { color: var(--text); font-weight: 800; }
+.mn-bar-row.over .mn-bar-label .mn-num { color: var(--danger); }
+.mn-bar { height: 10px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.mn-bar > div { height: 100%; border-radius: inherit; transition: width .3s ease; }
+.mn-bar.plan > div { background: var(--sky); }
+.mn-bar.actual > div { background: var(--accent); }
+.mn-bar-row.over .mn-bar > div { background: var(--danger); }
+.mn-status { font-size: 13px; color: var(--muted); }
+.mn-status.over { color: var(--danger); font-weight: 800; }
+.mn-link { align-self: flex-start; border: none; background: none; padding: 0; color: var(--accent); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+.mn-link:hover { text-decoration: underline; }
+.mn-breakdown { list-style: none; margin: 0; padding: 12px 0 0; border-top: 2px dashed var(--border); display: flex; flex-direction: column; gap: 10px; }
+.mn-bd-row { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.mn-bd-row .mn-num { font-weight: 800; }
+.mn-bd-bar { height: 6px; margin-top: 4px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.mn-bd-bar > div { height: 100%; border-radius: inherit; background: var(--cat); }
+
+/* ---- 支出フォーム ---- */
+.mn-add { border-color: var(--ink-line); box-shadow: var(--shadow-pop); }
+.mn-form { display: flex; flex-direction: column; gap: 10px; }
+.mn-amount-row { display: flex; align-items: center; gap: 8px; }
+.mn-yen { font-size: 26px; font-weight: 800; color: var(--accent); }
+.mn-form .mn-amount { flex: 1; min-width: 0; font-size: 28px; font-weight: 800; padding: 6px 14px; font-variant-numeric: tabular-nums; }
+.mn-form .mn-cur { width: auto; flex-shrink: 0; font-weight: 800; padding: 10px 10px; }
+.mn-conv { font-size: 13px; color: var(--muted); font-weight: 800; min-height: 0; margin-top: -6px; }
+.mn-conv:empty { display: none; }
+.mn-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.mn-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; border: 2px solid var(--border); background: var(--surface);
+  color: var(--text); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; white-space: nowrap; }
+.mn-chip:hover { background: var(--surface-2); }
+.mn-chip.on { background: var(--sun-2); color: var(--sun-text); border-color: var(--ink-line); }
+.mn-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mn-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.mn-date { flex: 1 1 150px; }
+.mn-date input { padding: 8px 12px; }
+.mn-save { flex: 1 1 150px; padding: 11px 18px; font-size: 15px; }
+
+/* ---- 一覧 ---- */
+.mn-list { display: flex; flex-direction: column; gap: 12px; }
+.mn-list-head { padding: 0 4px; }
+.mn-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 28px 16px; color: var(--muted);
+  border: 2px dashed var(--border); border-radius: var(--radius); }
+.mn-empty .icon { color: var(--accent); }
+.mn-empty strong { color: var(--text); }
+.mn-empty p { font-size: 13px; max-width: 360px; }
+.mn-day { background: var(--surface); border: 2px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+.mn-day.today { border-color: var(--accent); }
+.mn-day-head { display: flex; align-items: center; gap: 8px; padding: 9px 16px; background: var(--surface-2); }
+.mn-day.today .mn-day-head { background: var(--accent-2); }
+.mn-day-head strong { font-size: 14px; }
+.mn-day-total { margin-left: auto; font-weight: 800; font-size: 14px; }
+.mn-items { list-style: none; margin: 0; padding: 0; }
+.mn-item + .mn-item { border-top: 1px solid var(--border); }
+.mn-item-btn { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 14px; border: none; background: transparent;
+  color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.mn-item-btn:hover { background: color-mix(in srgb, var(--surface-2) 60%, transparent); }
+.mn-item-emoji { display: grid; place-items: center; width: 34px; height: 34px; flex-shrink: 0; border-radius: 12px; font-size: 17px;
+  background: color-mix(in srgb, var(--cat) 16%, transparent); }
+.mn-item-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mn-item-title { font-size: 15px; overflow-wrap: anywhere; line-height: 1.35; }
+.mn-item-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12px; color: var(--muted); }
+.mn-item-meta:empty { display: none; }
+.mn-payer { display: inline-flex; align-items: center; gap: 4px; }
+.mn-payer .mn-dot { width: 8px; height: 8px; }
+.mn-item-memo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.mn-item-amount { display: flex; flex-direction: column; align-items: flex-end; flex-shrink: 0; text-align: right; }
+.mn-item-amount strong { font-size: 15px; }
+.mn-item-amount small { font-size: 12px; color: var(--muted); }
+
+/* ---- 精算 ---- */
+.mn-bal { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.mn-bal li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; align-items: center; }
+.mn-bal-name { display: inline-flex; align-items: center; gap: 6px; font-weight: 800; min-width: 0; overflow-wrap: anywhere; }
+.mn-bal-fig { grid-column: 1; font-size: 12px; }
+.mn-bal strong { grid-column: 2; grid-row: 1 / 3; font-size: 15px; }
+.mn-bal strong.plus { color: var(--mn-plus); }
+.mn-bal strong.minus { color: var(--accent); }
+.mn-transfers { list-style: none; margin: 0; padding: 12px 0 0; border-top: 2px dashed var(--border); display: flex; flex-direction: column; gap: 8px; }
+.mn-transfers li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--sun-2); color: var(--sun-text); }
+.mn-tr-who { display: inline-flex; align-items: center; gap: 5px; font-weight: 800; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
+.mn-tr-arrow { font-weight: 800; }
+.mn-tr-amt { margin-left: auto; font-size: 16px; color: var(--text); }
+.mn-settle > .btn.small { align-self: flex-start; }
+.mn-copy-area { font-size: 13px; font-family: inherit; }
+
+/* ---- メンバー / 通貨モーダル ---- */
+.mn-mem-list, .mn-cur-list { display: flex; flex-direction: column; gap: 10px; }
+.mn-mem-row { display: flex; flex-direction: column; gap: 8px; padding: 10px 6px 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.mn-mem-top { display: flex; align-items: center; gap: 8px; }
+.mn-mem-top input { flex: 1; min-width: 0; padding: 8px 12px; }
+.mn-swatches { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 30px; }
+.mn-swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; background: var(--mc); cursor: pointer; padding: 0; }
+.mn-swatch.on { border-color: var(--ink-line); box-shadow: 0 0 0 2px var(--surface); }
+.mn-del { color: var(--muted); flex-shrink: 0; }
+.mn-del:hover { color: var(--danger); }
+.mn-add-mem { align-self: flex-start; }
+.mn-cur-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 6px 8px 12px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.mn-cur-code { display: flex; flex-direction: column; line-height: 1.2; min-width: 64px; }
+.mn-cur-code small { font-size: 11px; }
+.mn-rate { flex: 1 1 170px; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 800; white-space: nowrap; }
+.mn-rate input { flex: 1; min-width: 60px; padding: 7px 10px; }
+.mn-cur-add { display: flex; flex-direction: column; gap: 8px; }
+.mn-cur-free { display: flex; gap: 8px; align-items: center; }
+.mn-cur-free input { flex: 1; min-width: 0; text-transform: uppercase; }
+
+/* 計画タブの予算カードに出す「実績」行（planner.js から使う） */
+.mn-plan-actual { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 8px 12px; border-radius: var(--radius-sm);
+  border: 2px solid var(--border); background: var(--accent-2); color: var(--accent); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; text-align: left; }
+.mn-plan-actual strong { color: var(--text); font-size: 15px; font-variant-numeric: tabular-nums; margin-left: auto; }
+.mn-plan-actual.over strong { color: var(--danger); }
+.mn-plan-actual:hover { border-color: var(--accent); }
+
+/* ---- レスポンシブ ---- */
+@media (max-width: 960px) {
+  .mn-layout { grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; }
+}
+@media (max-width: 760px) {
+  .mn-layout { display: flex; flex-direction: column; gap: 16px; }
+  .mn-main, .mn-side { display: contents; }
+  .mn-add { order: 1; }
+  .mn-summary { order: 2; }
+  .mn-settle { order: 3; }
+  .mn-list { order: 4; }
+}

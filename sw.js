@@ -1,0 +1,43 @@
+// Service Worker: アプリ本体をキャッシュしてオフラインでも起動できるようにする。
+// 方針: ネットワーク優先（常に最新）→ 失敗したらキャッシュ。ファイルを追加したら SHELL と VERSION を更新する。
+const VERSION = 'tm-v0.5.1';
+const SHELL = [
+  './', 'index.html', 'manifest.webmanifest',
+  'css/style.css', 'css/planner.css', 'css/money.css', 'css/journal.css', 'css/album.css', 'css/slideshow.css', 'css/vlog.css',
+  'js/app.js', 'js/db.js', 'js/ui.js', 'js/exif.js', 'js/backup.js', 'js/sample.js', 'js/about.js', 'js/pwa.js', 'js/native.js',
+  'js/views/planner.js', 'js/views/money.js', 'js/views/journal.js', 'js/views/album.js', 'js/views/slideshow.js',
+  'js/views/vlog.js', 'js/views/vlog/engine.js', 'js/views/vlog/export.js', 'js/views/vlog/auto.js', 'js/views/vlog/bgm.js',
+  'fonts/MPLUSRounded1c-500.woff2', 'fonts/MPLUSRounded1c-800.woff2',
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/favicon.png', 'icons/apple-touch-icon.png',
+];
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (e) => {
+  e.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin) return; // 外部（Google マップ等）は触らない
+  e.respondWith((async () => {
+    const cache = await caches.open(VERSION);
+    try {
+      const res = await fetch(req);
+      if (res.ok) cache.put(req, res.clone());
+      return res;
+    } catch {
+      const hit = await cache.match(req, { ignoreSearch: true });
+      if (hit) return hit;
+      if (req.mode === 'navigate') return cache.match('index.html');
+      return Response.error();
+    }
+  })());
+});

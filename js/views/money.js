@@ -1,0 +1,669 @@
+// お金ビュー: 予算と実績 / すばやく支出を記録 / 日ごとの支出一覧 / メンバー・外貨 / 割り勘精算
+import { db, onChange } from '../db.js';
+import { h, icon, modal, field, confirmDialog, toast, fmtDate, tripDays, ymd, yen } from '../ui.js';
+
+/** カテゴリ（計画タブと共通。色は css/planner.css の --pl-cat-<slug> を使う） */
+const CATS = [
+  { key: '観光', slug: 'sight', emoji: '📸' },
+  { key: '食事', slug: 'food', emoji: '🍽️' },
+  { key: '移動', slug: 'move', emoji: '🚃' },
+  { key: '宿泊', slug: 'stay', emoji: '🏨' },
+  { key: '買い物', slug: 'shop', emoji: '🛍️' },
+  { key: 'その他', slug: 'other', emoji: '📌' },
+];
+const catOf = (name) => CATS.find((c) => c.key === name) || CATS[CATS.length - 1];
+
+/** メンバーの色（キー → CSS 変数 --mn-c-<key>） */
+const COLORS = ['coral', 'sky', 'sun', 'mint', 'grape', 'pink', 'orange', 'leaf'];
+const colorVar = (c) => `var(--mn-c-${COLORS.includes(c) ? c : 'coral'})`;
+
+/** よく使う通貨 */
+const PRESETS = [
+  ['USD', '米ドル'], ['EUR', 'ユーロ'], ['KRW', '韓国ウォン'], ['TWD', '台湾ドル'], ['THB', 'タイバーツ'],
+  ['CNY', '人民元'], ['HKD', '香港ドル'], ['SGD', 'シンガポールドル'], ['GBP', '英ポンド'], ['AUD', '豪ドル'],
+];
+const currencyName = (code) => PRESETS.find(([c]) => c === code)?.[1] || '';
+
+/** メンバー未設定の旅は「わたし」1 人（id 固定なので後からメンバーを足しても支出はそのまま） */
+const DEFAULT_MEMBERS = [{ id: 'me', name: 'わたし', color: 'coral' }];
+
+// ================= 計算（純粋関数。node でも動く） =================
+
+/** 金額を円に換算（整数に丸める）。currencies: [{code, rate}]（1 単位 = rate 円）。レート不明は 0 */
+export function toJPY(amount, currency, currencies = []) {
+  const a = Number(amount);
+  if (!Number.isFinite(a)) return 0;
+  if (!currency || currency === 'JPY') return Math.round(a);
+  const rate = Number(currencies.find((c) => c.code === currency)?.rate);
+  return Number.isFinite(rate) && rate > 0 ? Math.round(a * rate) : 0;
+}
+
+/** 支出の円換算合計 */
+export function totalJPY(expenses = [], currencies = []) {
+  return expenses.reduce((s, e) => s + toJPY(e.amount, e.currency, currencies), 0);
+}
+
+/**
+ * 割り勘精算。
+ * - 各支出は円に換算（整数）してから splitWith のメンバーで等分。端数の 1 円は「支払った人 → メンバー順」に
+ *   1 円ずつ多く負担させる（決定的・合計は必ず一致）。splitWith が空なら全員で割る。
+ * - 送金リストは「いちばん多く受け取る人」と「いちばん多く払う人」を順に組み合わせる貪欲法。
+ * @returns {{ total:number, balances:{id,paid,owed,net}[], transfers:{from,to,amount}[] }}
+ */
+export function settle(members, expenses, currencies = []) {
+  const ids = members.map((m) => m.id);
+  const order = new Map(ids.map((id, i) => [id, i]));
+  const bal = new Map(ids.map((id) => [id, { id, paid: 0, owed: 0, net: 0 }]));
+  let total = 0;
+  if (!ids.length) return { total, balances: [], transfers: [] };
+
+  for (const e of expenses) {
+    const jpy = toJPY(e.amount, e.currency, currencies);
+    if (!jpy) continue;
+    const payer = bal.has(e.payerId) ? e.payerId : ids[0];
+    let group = [...new Set((e.splitWith || []).filter((id) => bal.has(id)))];
+    if (!group.length) group = ids.slice();
+    group.sort((a, b) => (a === payer ? -1 : b === payer ? 1 : order.get(a) - order.get(b)));
+    total += jpy;
+    bal.get(payer).paid += jpy;
+    const base = Math.floor(jpy / group.length);
+    const rest = jpy - base * group.length;
+    group.forEach((id, i) => { bal.get(id).owed += base + (i < rest ? 1 : 0); });
+  }
+
+  const balances = ids.map((id) => { const b = bal.get(id); b.net = b.paid - b.owed; return b; });
+  const byAmount = (a, b) => b.amt - a.amt || order.get(a.id) - order.get(b.id);
+  const cred = balances.filter((b) => b.net > 0).map((b) => ({ id: b.id, amt: b.net }));
+  const debt = balances.filter((b) => b.net < 0).map((b) => ({ id: b.id, amt: -b.net }));
+  const transfers = [];
+  while (cred.length && debt.length) {
+    cred.sort(byAmount); debt.sort(byAmount);
+    const c = cred[0], d = debt[0];
+    const x = Math.min(c.amt, d.amt);
+    transfers.push({ from: d.id, to: c.id, amount: x });
+    c.amt -= x; d.amt -= x;
+    if (!c.amt) cred.shift();
+    if (!d.amt) debt.shift();
+  }
+  return { total, balances, transfers };
+}
+
+/** 入力文字列 → 数値（全角数字・カンマ可）。不正なら NaN */
+export function parseAmount(s) {
+  const t = String(s ?? '').replace(/[０-９．]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+    .replace(/[,，\s円¥￥]/g, '');
+  if (!/^\d*\.?\d+$|^\d+\.$/.test(t)) return NaN;
+  return Number(t);
+}
+
+const fmtNum = (n) => Number(n).toLocaleString('ja-JP', { maximumFractionDigits: 2 });
+const fmtForeign = (amount, code) => `${fmtNum(amount)} ${code}`;
+
+// ================= ビュー =================
+
+export default {
+  id: 'money', title: 'お金', icon: 'wallet',
+
+  async render(root, ctx) {
+    const { trip, tripId } = ctx;
+    let [expenses, plans] = await Promise.all([db.byTrip('expenses', tripId), db.byTrip('plans', tripId)]);
+    let alive = true;
+    let currentModal = null;
+    let reloadTimer = null;
+
+    const days = () => tripDays(trip);
+    const members = () => (Array.isArray(trip.members) && trip.members.length ? trip.members : DEFAULT_MEMBERS);
+    const currencies = () => (Array.isArray(trip.currencies) ? trip.currencies : []);
+    const isGroup = () => members().length >= 2;
+    const memberOf = (id) => members().find((m) => m.id === id);
+    const nameOf = (id) => memberOf(id)?.name || '（不明）';
+    const jpyOf = (e) => toJPY(e.amount, e.currency, currencies());
+
+    // 前回の入力（支払った人・通貨・カテゴリ）を覚えておく
+    const PREF_KEY = `tm-money-${tripId}`;
+    const loadPref = () => { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; } };
+    const savePref = (p) => { try { localStorage.setItem(PREF_KEY, JSON.stringify(p)); } catch { /* storage 不可 */ } };
+
+    const openModal = (opts) => {
+      currentModal?.close();
+      const m = modal({ ...opts, onClose: () => { if (currentModal === m) currentModal = null; opts.onClose?.(); } });
+      currentModal = m;
+      return m;
+    };
+
+    function defaultDate() {
+      const d = days();
+      const today = ymd();
+      if (!d.length) return today;
+      return d.includes(today) ? today : d[0];
+    }
+
+    function newDraft() {
+      const pref = loadPref();
+      const ms = members();
+      return {
+        amount: '', title: '', memo: '',
+        payerId: ms.some((m) => m.id === pref.payerId) ? pref.payerId : ms[0].id,
+        category: CATS.some((c) => c.key === pref.category) ? pref.category : '食事',
+        currency: currencies().some((c) => c.code === pref.currency) ? pref.currency : 'JPY',
+        date: defaultDate(),
+        split: new Set(ms.map((m) => m.id)),
+      };
+    }
+
+    // ---------- DOM 骨格 ----------
+    const headInfo = h('span.mn-head-info.muted');
+    const membersBar = h('div.mn-members-bar');
+    const sumEl = h('section.card.mn-card.mn-summary');
+    const addEl = h('section.card.mn-card.mn-add');
+    const listEl = h('section.mn-list');
+    const settleEl = h('section.card.mn-card.mn-settle');
+
+    root.append(
+      h('div.section-head.mn-head',
+        h('div.mn-head-title', h('h2', 'お金'), headInfo),
+        h('div.toolbar',
+          h('button.btn.small', { onclick: editMembers }, icon('edit', 14), 'メンバー'),
+          h('button.btn.small', { onclick: editCurrencies }, '¤ 通貨'),
+        ),
+      ),
+      membersBar,
+      h('div.mn-layout',
+        h('div.mn-main', addEl, listEl),
+        h('aside.mn-side', sumEl, settleEl),
+      ),
+    );
+
+    // ---------- メンバー表示 ----------
+    function renderMembersBar() {
+      const ms = members();
+      membersBar.replaceChildren(
+        ...ms.map((m) => h('span.mn-member', { style: { '--mc': colorVar(m.color) } }, h('i.mn-dot'), m.name)),
+        isGroup() ? null : h('button.mn-hint-btn', { onclick: editMembers }, '＋ 一緒に行く人を追加すると割り勘できます'),
+      );
+    }
+
+    // ---------- 集計 ----------
+    function renderSummary() {
+      const budget = Number(trip.budget) || 0;
+      const planned = plans.reduce((s, p) => s + (Number(p.cost) || 0), 0);
+      const actual = totalJPY(expenses, currencies());
+      const hasBudget = budget > 0;
+      const scale = hasBudget ? budget : Math.max(planned, actual, 1);
+      const bar = (label, value, cls) => {
+        const over = hasBudget && value > budget;
+        const pct = Math.round((value / scale) * 100);
+        return h('div.mn-bar-row' + (over ? '.over' : ''),
+          h('div.mn-bar-label', h('span', label), h('span.mn-num', yen(value) + (hasBudget ? `（${pct}%）` : ''))),
+          h('div.mn-bar.' + cls, { role: 'progressbar', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.min(100, pct) },
+            h('div', { style: { width: Math.min(100, pct) + '%' } })),
+        );
+      };
+      const over = hasBudget && actual > budget;
+      const byCat = CATS.map((c) => ({ c, sum: expenses.filter((e) => catOf(e.category) === c).reduce((s, e) => s + jpyOf(e), 0) }))
+        .filter((x) => x.sum > 0).sort((a, b) => b.sum - a.sum);
+
+      sumEl.classList.toggle('over', over);
+      sumEl.replaceChildren(
+        h('div.mn-card-head', h('h3', '予算と実績')),
+        h('div.mn-stats',
+          h('div.stat.sun', '予算', h('b', hasBudget ? yen(budget) : '—')),
+          h('div.stat.sky', '予定', h('b', yen(planned))),
+          h('div.stat.coral' + (over ? '.mn-over' : ''), '実績', h('b', yen(actual))),
+        ),
+        bar('予定（計画の費用）', planned, 'plan'),
+        bar('実績（使ったお金）', actual, 'actual'),
+        hasBudget
+          ? h('p.mn-status' + (over ? '.over' : ''), over ? `⚠ 予算を ${yen(actual - budget)} オーバーしています` : `予算の残り ${yen(budget - actual)}`)
+          : h('button.mn-link', { onclick: () => ctx.navigate(`#/trip/${tripId}/plan`) }, '計画タブで予算を設定する ›'),
+        byCat.length ? h('ul.mn-breakdown', byCat.map(({ c, sum }) => h(`li.mn-cat-${c.slug}`,
+          h('div.mn-bd-row', h('span', `${c.emoji} ${c.key}`), h('span.mn-num', yen(sum))),
+          h('div.mn-bd-bar', h('div', { style: { width: (actual ? (sum / actual) * 100 : 0) + '%' } })),
+        ))) : null,
+      );
+    }
+
+    // ---------- 支出フォーム（クイック追加と編集で共用） ----------
+    /** draft を編集するフォーム。戻り値の el を置き、submit() で保存 */
+    function expenseForm(draft, { full = false, onSubmit } = {}) {
+      const wrap = h('div.mn-form');
+      const chip = (label, on, onclick, style) => h('button.mn-chip' + (on ? '.on' : ''), { type: 'button', 'aria-pressed': on ? 'true' : 'false', onclick, style }, label);
+
+      function convHint() {
+        if (draft.currency === 'JPY') return '';
+        const n = parseAmount(draft.amount);
+        return Number.isFinite(n) ? `≈ ${yen(toJPY(n, draft.currency, currencies()))}` : `1 ${draft.currency} = ${fmtNum(currencies().find((c) => c.code === draft.currency)?.rate || 0)} 円`;
+      }
+      const hintEl = h('span.mn-conv');
+
+      function paint() {
+        const ms = members();
+        const curs = currencies();
+        if (draft.currency !== 'JPY' && !curs.some((c) => c.code === draft.currency)) draft.currency = 'JPY';
+        const amountIn = h('input.mn-amount', {
+          type: 'text', inputMode: 'decimal', autocomplete: 'off', placeholder: '0', value: draft.amount, 'aria-label': '金額',
+          oninput: (e) => { draft.amount = e.target.value; hintEl.textContent = convHint(); },
+          onkeydown: enterSubmit,
+        });
+        const curSel = curs.length ? h('select.mn-cur', {
+          'aria-label': '通貨', onchange: (e) => { draft.currency = e.target.value; hintEl.textContent = convHint(); },
+        }, h('option', { value: 'JPY' }, '円'), curs.map((c) => h('option', { value: c.code }, c.code))) : null;
+        if (curSel) curSel.value = draft.currency;
+        hintEl.textContent = convHint();
+
+        wrap.replaceChildren(
+          h('div.mn-amount-row',
+            curs.length ? null : h('span.mn-yen', '¥'),
+            amountIn, curSel),
+          hintEl,
+          h('input.mn-title', {
+            type: 'text', placeholder: '何に使った？（例: ランチ）', maxLength: 60, value: draft.title, 'aria-label': '内容',
+            oninput: (e) => { draft.title = e.target.value; }, onkeydown: enterSubmit,
+          }),
+          h('div.mn-chips', { role: 'group', 'aria-label': 'カテゴリ' },
+            CATS.map((c) => chip(`${c.emoji} ${c.key}`, draft.category === c.key, () => { draft.category = c.key; paint(); }))),
+          ms.length >= 2 ? h('div.mn-field', h('span.field-label', '払った人'),
+            h('div.mn-chips', { role: 'group', 'aria-label': '払った人' },
+              ms.map((m) => chip([h('i.mn-dot'), m.name], draft.payerId === m.id, () => { draft.payerId = m.id; paint(); }, { '--mc': colorVar(m.color) })))) : null,
+          ms.length >= 2 ? h('div.mn-field', h('span.field-label', `だれの分？（${draft.split.size === ms.length ? '全員で割り勘'
+            : draft.split.size === 1 ? `${ms.find((m) => draft.split.has(m.id))?.name}の分` : `${draft.split.size}人で割り勘`}）`),
+            h('div.mn-chips', { role: 'group', 'aria-label': '割り勘する人' },
+              chip('全員', draft.split.size === ms.length, () => {
+                draft.split = draft.split.size === ms.length ? new Set([draft.payerId]) : new Set(ms.map((m) => m.id)); paint();
+              }),
+              ms.map((m) => chip([h('i.mn-dot'), m.name], draft.split.has(m.id), () => {
+                if (draft.split.has(m.id)) { if (draft.split.size > 1) draft.split.delete(m.id); else toast('1人以上選んでください'); }
+                else draft.split.add(m.id);
+                paint();
+              }, { '--mc': colorVar(m.color) })))) : null,
+          h('div.mn-row',
+            h('label.mn-field.mn-date', h('span.field-label', '日付'),
+              h('input', { type: 'date', value: draft.date, onchange: (e) => { draft.date = e.target.value; } })),
+            full ? null : h('button.btn.primary.mn-save', { type: 'button', onclick: () => onSubmit?.() }, icon('check', 16), '記録する'),
+          ),
+          full ? field('メモ', h('textarea', { rows: 2, value: draft.memo, placeholder: '任意', oninput: (e) => { draft.memo = e.target.value; } })) : null,
+        );
+      }
+      function enterSubmit(e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); onSubmit?.(); } }
+      paint();
+      return { el: wrap, paint, focus: () => wrap.querySelector('.mn-amount')?.focus() };
+    }
+
+    /** draft → 保存用オブジェクト（不正なら toast して null） */
+    function draftToExpense(draft, base = {}) {
+      const n = parseAmount(draft.amount);
+      if (!Number.isFinite(n) || n <= 0) { toast('金額を入力してください'); return null; }
+      const amount = draft.currency === 'JPY' ? Math.round(n) : Math.round(n * 100) / 100;
+      const ms = members();
+      const split = ms.filter((m) => draft.split.has(m.id)).map((m) => m.id);
+      return {
+        ...base, tripId,
+        date: draft.date || defaultDate(),
+        title: draft.title.trim() || catOf(draft.category).key,
+        amount, currency: draft.currency,
+        payerId: ms.some((m) => m.id === draft.payerId) ? draft.payerId : ms[0].id,
+        // 1 人旅のときは「全員」（空配列）として保存 → あとでメンバーを足すと自動で割り勘に含まれる
+        splitWith: ms.length >= 2 ? split : [],
+        category: draft.category,
+        memo: (draft.memo || '').trim(),
+        createdAt: base.createdAt || new Date().toISOString(),
+      };
+    }
+
+    function upsert(obj) {
+      const i = expenses.findIndex((x) => x.id === obj.id);
+      if (i >= 0) expenses[i] = obj; else expenses.push(obj);
+    }
+
+    // ---------- クイック追加 ----------
+    let quick = newDraft();
+    let quickForm = null;
+    let saving = false; // 連打・Enter 連続での二重登録を防ぐ
+    async function quickSave() {
+      if (saving) return;
+      const obj = draftToExpense(quick);
+      if (!obj) { quickForm.focus(); return; }
+      saving = true;
+      try { await db.put('expenses', obj); } finally { saving = false; }
+      upsert(obj);
+      savePref({ payerId: quick.payerId, currency: quick.currency, category: quick.category });
+      toast(`${obj.title} ${obj.currency === 'JPY' ? yen(obj.amount) : fmtForeign(obj.amount, obj.currency)} を記録しました`);
+      quick.amount = ''; quick.title = '';
+      quickForm.paint();
+      renderData();
+      quickForm.focus();
+    }
+    function renderAdd() {
+      // メンバー構成が変わったら割り勘先を全員に戻す
+      const ids = members().map((m) => m.id);
+      quick.split = new Set([...quick.split].filter((id) => ids.includes(id)));
+      if (!quick.split.size || !ids.includes(quick.payerId)) { quick.split = new Set(ids); if (!ids.includes(quick.payerId)) quick.payerId = ids[0]; }
+      quickForm = expenseForm(quick, { onSubmit: quickSave });
+      addEl.replaceChildren(h('div.mn-card-head', h('h3', '支出を記録')), quickForm.el);
+    }
+
+    // ---------- 編集 ----------
+    function editExpense(e) {
+      const draft = {
+        amount: String(e.amount ?? ''), title: e.title || '', memo: e.memo || '',
+        payerId: e.payerId, category: catOf(e.category).key, currency: e.currency || 'JPY', date: e.date || defaultDate(),
+        split: new Set(e.splitWith?.length ? e.splitWith : members().map((m) => m.id)),
+      };
+      if (draft.currency !== 'JPY' && !currencies().some((c) => c.code === draft.currency)) {
+        toast(`通貨 ${draft.currency} のレートが見つかりません。通貨に追加してください`, 4000);
+      }
+      let m = null;
+      const save = async () => {
+        const obj = draftToExpense(draft, e);
+        if (!obj) return false;
+        await db.put('expenses', obj);
+        upsert(obj);
+        renderData();
+        toast('保存しました');
+        return true;
+      };
+      const form = expenseForm(draft, { full: true, onSubmit: async () => { if (await save()) m?.close(); } });
+      m = openModal({
+        title: '支出を編集', content: form.el,
+        actions: [
+          { label: '削除', danger: true, onClick: () => removeExpense(e) },
+          { label: 'キャンセル' },
+          { label: '保存', primary: true, onClick: save },
+        ],
+      });
+    }
+
+    async function removeExpense(e) {
+      if (!(await confirmDialog(`「${e.title}」（${yen(jpyOf(e))}）を削除しますか？`))) return false;
+      await db.delete('expenses', e.id);
+      expenses = expenses.filter((x) => x.id !== e.id);
+      renderData();
+      toast('削除しました');
+      return true;
+    }
+
+    // ---------- 一覧 ----------
+    function dayLabel(date) {
+      const d = days();
+      const i = d.indexOf(date);
+      if (!date) return '日付なし';
+      if (i >= 0) return `${i + 1}日目 ${fmtDate(date)}`;
+      if (d.length && date < d[0]) return `出発前 ${fmtDate(date)}`;
+      if (d.length && date > d.at(-1)) return `帰ったあと ${fmtDate(date)}`;
+      return fmtDate(date);
+    }
+
+    function renderList() {
+      if (!expenses.length) {
+        listEl.replaceChildren(h('div.mn-empty', icon('wallet', 36), h('strong', 'まだ支出がありません'),
+          h('p.muted', '上のフォームに金額を入れて「記録する」を押すだけ。外貨やメンバーごとの立て替えもOK。')));
+        return;
+      }
+      const groups = new Map();
+      for (const e of [...expenses].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || ''))) {
+        const k = e.date || '';
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push(e);
+      }
+      const today = ymd();
+      listEl.replaceChildren(
+        h('div.mn-card-head.mn-list-head', h('h3', '支出の一覧'), h('span.muted', `${expenses.length}件`)),
+        ...[...groups].map(([date, items]) => h('section.mn-day' + (date === today ? '.today' : ''),
+          h('header.mn-day-head', h('strong', dayLabel(date)), date === today ? h('span.chip.accent', '今日') : null,
+            h('span.mn-num.mn-day-total', yen(items.reduce((s, e) => s + jpyOf(e), 0)))),
+          h('ul.mn-items', items.map(renderItem)),
+        )),
+      );
+    }
+
+    function renderItem(e) {
+      const c = catOf(e.category);
+      const payer = memberOf(e.payerId);
+      const ms = members();
+      const sw = (e.splitWith || []).filter((id) => memberOf(id));
+      const partial = isGroup() && sw.length && sw.length < ms.length;
+      const foreign = e.currency && e.currency !== 'JPY';
+      return h(`li.mn-item.mn-cat-${c.slug}`,
+        h('button.mn-item-btn', { onclick: () => editExpense(e), 'aria-label': `${e.title} を編集` },
+          h('span.mn-item-emoji', { 'aria-hidden': 'true' }, c.emoji),
+          h('span.mn-item-body',
+            h('strong.mn-item-title', e.title),
+            h('span.mn-item-meta',
+              isGroup() ? h('span.mn-payer', { style: { '--mc': colorVar(payer?.color) } }, h('i.mn-dot'), `${payer?.name || '（不明）'}が支払い`) : null,
+              partial ? h('span', sw.length === 1 ? `${nameOf(sw[0])}の分` : `${sw.length}人で割り勘`) : null,
+              e.memo ? h('span.mn-item-memo', e.memo) : null,
+            ),
+          ),
+          h('span.mn-item-amount',
+            h('strong.mn-num', yen(jpyOf(e))),
+            foreign ? h('small.mn-num', fmtForeign(e.amount, e.currency)) : null,
+          ),
+        ),
+      );
+    }
+
+    // ---------- 精算 ----------
+    function settlementText(res) {
+      const lines = [`【${trip.title}】お金の精算`, `合計 ${yen(res.total)}（${expenses.length}件）`, '', '■ 立て替え / 負担'];
+      for (const b of res.balances) {
+        const diff = b.net > 0 ? `受け取り ${yen(b.net)}` : b.net < 0 ? `支払い ${yen(-b.net)}` : '±0';
+        lines.push(`${nameOf(b.id)}: 立替 ${yen(b.paid)} / 負担 ${yen(b.owed)}（${diff}）`);
+      }
+      lines.push('', '■ 精算');
+      if (res.transfers.length) for (const t of res.transfers) lines.push(`${nameOf(t.from)} → ${nameOf(t.to)} ${yen(t.amount)}`);
+      else lines.push('精算は不要です');
+      const used = currencies().filter((c) => expenses.some((e) => e.currency === c.code));
+      if (used.length) lines.push('', 'レート: ' + used.map((c) => `1 ${c.code} = ${fmtNum(c.rate)}円`).join(' / '));
+      return lines.join('\n');
+    }
+
+    async function copySettlement(res) {
+      const text = settlementText(res);
+      try {
+        await navigator.clipboard.writeText(text);
+        toast('精算結果をコピーしました');
+      } catch {
+        const ta = h('textarea.mn-copy-area', { readOnly: true, rows: 10, value: text });
+        openModal({ title: '精算結果', content: h('div.form', h('p.muted', '自動でコピーできませんでした。下の文章を長押し（または選択）してコピーしてください。'), ta), actions: [{ label: '閉じる', primary: true }] });
+        setTimeout(() => { ta.focus(); ta.select(); }, 50);
+      }
+    }
+
+    function renderSettle() {
+      settleEl.hidden = !isGroup();
+      if (!isGroup()) { settleEl.replaceChildren(); return; }
+      const res = settle(members(), expenses, currencies());
+      settleEl.replaceChildren(
+        h('div.mn-card-head', h('h3', '精算（割り勘）')),
+        h('ul.mn-bal', res.balances.map((b) => {
+          const m = memberOf(b.id);
+          return h('li', { style: { '--mc': colorVar(m?.color) } },
+            h('span.mn-bal-name', h('i.mn-dot'), m?.name),
+            h('span.mn-bal-fig.muted', `立替 ${yen(b.paid)}・負担 ${yen(b.owed)}`),
+            h('strong.mn-num' + (b.net > 0 ? '.plus' : b.net < 0 ? '.minus' : ''), b.net > 0 ? `+${yen(b.net)}` : b.net < 0 ? `−${yen(-b.net)}` : '±0'),
+          );
+        })),
+        res.transfers.length
+          ? h('ul.mn-transfers', res.transfers.map((t) => h('li',
+            h('span.mn-tr-who', { style: { '--mc': colorVar(memberOf(t.from)?.color) } }, h('i.mn-dot'), nameOf(t.from)),
+            h('span.mn-tr-arrow', { 'aria-label': 'から' }, '→'),
+            h('span.mn-tr-who', { style: { '--mc': colorVar(memberOf(t.to)?.color) } }, h('i.mn-dot'), nameOf(t.to)),
+            h('strong.mn-num.mn-tr-amt', yen(t.amount)),
+          )))
+          : h('p.mn-status', res.total ? '🎉 精算は不要です（全員ぴったり）' : '支出を記録すると、だれがだれにいくら払えばよいか表示されます。'),
+        res.total ? h('button.btn.small', { onclick: () => copySettlement(res) }, '📋 精算結果をコピー') : null,
+        h('p.hint', '各支出を円に換算して「だれの分？」の人数で等分します（端数の1円は支払った人が負担）。'),
+      );
+    }
+
+    // ---------- メンバー管理 ----------
+    function usageOf(id) {
+      return expenses.filter((e) => e.payerId === id || (e.splitWith || []).includes(id)).length;
+    }
+
+    function editMembers() {
+      let rows = members().map((m) => ({ ...m }));
+      const list = h('div.mn-mem-list');
+      const msg = h('p.error.mn-msg', { hidden: true });
+      const showMsg = (t) => { msg.textContent = t; msg.hidden = !t; };
+
+      function paint() {
+        list.replaceChildren(...rows.map((r) => h('div.mn-mem-row', { style: { '--mc': colorVar(r.color) } },
+          h('div.mn-mem-top',
+            h('i.mn-dot.big'),
+            h('input', { type: 'text', value: r.name, maxLength: 20, placeholder: '名前', 'aria-label': '名前', oninput: (e) => { r.name = e.target.value; } }),
+            h('button.icon-btn.mn-del', {
+              type: 'button', 'aria-label': `${r.name || 'メンバー'} を削除`, title: '削除',
+              onclick: () => {
+                if (rows.length <= 1) { showMsg('メンバーは1人以上必要です。'); return; }
+                const n = usageOf(r.id);
+                if (n) { showMsg(`「${r.name}」は ${n}件の支出（払った人・割り勘の相手）に使われているため削除できません。先にその支出を編集してください。`); return; }
+                rows = rows.filter((x) => x !== r); showMsg(''); paint();
+              },
+            }, icon('trash', 16)),
+          ),
+          h('div.mn-swatches', { role: 'radiogroup', 'aria-label': '色' }, COLORS.map((c) => h('button.mn-swatch' + (r.color === c ? '.on' : ''), {
+            type: 'button', role: 'radio', 'aria-checked': r.color === c ? 'true' : 'false', 'aria-label': c, style: { '--mc': colorVar(c) },
+            onclick: () => { r.color = c; paint(); },
+          }))),
+        )));
+      }
+      const addRow = () => {
+        const used = new Set(rows.map((r) => r.color));
+        rows.push({ id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: '', color: COLORS.find((c) => !used.has(c)) || COLORS[rows.length % COLORS.length] });
+        showMsg(''); paint();
+        list.lastElementChild?.querySelector('input')?.focus();
+      };
+      paint();
+      openModal({
+        title: 'メンバー',
+        content: h('div.form', h('p.muted.mn-small', '一緒に旅する人を登録すると、立て替えと割り勘の精算ができます。1人なら支出の記録だけのシンプル表示になります。'),
+          list, h('button.btn.small.mn-add-mem', { type: 'button', onclick: addRow }, icon('plus', 14), 'メンバーを追加'), msg),
+        actions: [
+          { label: 'キャンセル' },
+          {
+            label: '保存', primary: true, onClick: async () => {
+              rows.forEach((r) => { r.name = r.name.trim(); });
+              if (rows.some((r) => !r.name)) { showMsg('名前が空のメンバーがいます。'); return false; }
+              if (new Set(rows.map((r) => r.name)).size !== rows.length) { showMsg('同じ名前のメンバーがいます。'); return false; }
+              await saveTrip({ members: rows.map(({ id, name, color }) => ({ id, name, color })) });
+              toast('メンバーを保存しました');
+            },
+          },
+        ],
+      });
+    }
+
+    // ---------- 通貨管理 ----------
+    function editCurrencies() {
+      let rows = currencies().map((c) => ({ ...c, rate: String(c.rate) }));
+      const list = h('div.mn-cur-list');
+      const msg = h('p.error.mn-msg', { hidden: true });
+      const showMsg = (t) => { msg.textContent = t; msg.hidden = !t; };
+      const presetSel = h('select', { 'aria-label': '通貨を選ぶ' });
+      const codeIn = h('input', { type: 'text', maxLength: 3, placeholder: 'コード（例: VND）', 'aria-label': '通貨コード', autocapitalize: 'characters' });
+
+      function paint() {
+        list.replaceChildren(...(rows.length ? rows.map((r) => h('div.mn-cur-row',
+          h('strong.mn-cur-code', r.code, currencyName(r.code) ? h('small.muted', currencyName(r.code)) : null),
+          h('label.mn-rate', h('span', `1 ${r.code} =`),
+            h('input', { type: 'text', inputMode: 'decimal', value: r.rate, 'aria-label': `${r.code} のレート（円）`, oninput: (e) => { r.rate = e.target.value; } }),
+            h('span', '円')),
+          h('button.icon-btn.mn-del', {
+            type: 'button', 'aria-label': `${r.code} を削除`, title: '削除',
+            onclick: () => {
+              const n = expenses.filter((e) => e.currency === r.code).length;
+              if (n) { showMsg(`${r.code} は ${n}件の支出で使われているため削除できません。レートの変更はできます。`); return; }
+              rows = rows.filter((x) => x !== r); showMsg(''); paint();
+            },
+          }, icon('trash', 16)),
+        )) : [h('p.muted.mn-small', 'まだ外貨はありません。海外旅行なら下から追加してください。')]));
+        const have = new Set(rows.map((r) => r.code));
+        presetSel.replaceChildren(h('option', { value: '' }, 'よく使う通貨から選ぶ'),
+          ...PRESETS.filter(([c]) => !have.has(c)).map(([c, n]) => h('option', { value: c }, `${c} ${n}`)));
+      }
+      const add = (code) => {
+        code = (code || '').trim().toUpperCase();
+        if (!/^[A-Z]{3}$/.test(code)) { showMsg('通貨コードはアルファベット3文字で入力してください（例: USD）。'); return; }
+        if (code === 'JPY') { showMsg('円（JPY）は基本の通貨なので追加不要です。'); return; }
+        if (rows.some((r) => r.code === code)) { showMsg(`${code} はすでに追加されています。`); return; }
+        rows.push({ code, rate: '' }); showMsg(''); paint(); codeIn.value = '';
+        list.querySelector('.mn-cur-row:last-child input')?.focus();
+      };
+      presetSel.onchange = () => { if (presetSel.value) add(presetSel.value); };
+      codeIn.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); add(codeIn.value); } };
+      paint();
+      openModal({
+        title: '通貨とレート',
+        content: h('div.form',
+          h('p.muted.mn-small', '基本の通貨は円です。外貨で払った支出は、ここで決めたレートで円に換算して集計・精算します。'),
+          list,
+          h('div.mn-cur-add', presetSel, h('div.mn-cur-free', codeIn, h('button.btn.small', { type: 'button', onclick: () => add(codeIn.value) }, icon('plus', 14), '追加'))),
+          msg),
+        actions: [
+          { label: 'キャンセル' },
+          {
+            label: '保存', primary: true, onClick: async () => {
+              const out = [];
+              for (const r of rows) {
+                const rate = parseAmount(r.rate);
+                if (!Number.isFinite(rate) || rate <= 0) { showMsg(`${r.code} のレート（1 ${r.code} が何円か）を入力してください。`); return false; }
+                out.push({ code: r.code, rate });
+              }
+              await saveTrip({ currencies: out });
+              toast('通貨を保存しました');
+            },
+          },
+        ],
+      });
+    }
+
+    async function saveTrip(patch) {
+      const saved = await db.put('trips', { ...trip, ...patch });
+      Object.assign(trip, saved);
+      await ctx.refreshTrip?.();
+      if (!alive) return;
+      renderAll();
+    }
+
+    // ---------- 描画 ----------
+    function renderHead() {
+      const n = expenses.length;
+      headInfo.textContent = n ? `${n}件・${yen(totalJPY(expenses, currencies()))}` : '';
+    }
+    function renderData() {
+      if (!alive) return;
+      renderHead(); renderSummary(); renderList(); renderSettle();
+    }
+    function renderAll() {
+      if (!alive) return;
+      renderMembersBar(); renderAdd(); renderData();
+    }
+
+    // 他の画面（計画タブの費用・別タブ）での変更を反映
+    const off = onChange((store, obj) => {
+      if (!alive) return;
+      if (store === 'trips' && obj.id !== tripId) return;
+      if (!['expenses', 'plans', 'trips'].includes(store)) return;
+      if (store !== 'trips' && obj.tripId && obj.tripId !== tripId) return;
+      clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(async () => {
+        const sig = JSON.stringify([trip.members, trip.currencies]);
+        const [ex, pl, t] = await Promise.all([db.byTrip('expenses', tripId), db.byTrip('plans', tripId), db.get('trips', tripId)]);
+        if (!alive) return;
+        expenses = ex; plans = pl;
+        if (t) Object.assign(trip, t);
+        if (sig !== JSON.stringify([trip.members, trip.currencies])) renderAll(); else renderData();
+      }, 80);
+    });
+
+    renderAll();
+
+    return () => {
+      alive = false;
+      off();
+      clearTimeout(reloadTimer);
+      currentModal?.close();
+    };
+  },
+};

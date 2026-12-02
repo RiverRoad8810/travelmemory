@@ -1,0 +1,137 @@
+/* ===== 旅行計画ビュー ===== */
+:root {
+  --pl-cat-sight: #2e9bff;
+  --pl-cat-food: #f04e2a;
+  --pl-cat-move: #8b5cf6;
+  --pl-cat-stay: #12b5a0;
+  --pl-cat-shop: #ff4fa3;
+  --pl-cat-other: #8a84a3;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --pl-cat-sight: #5cb3ff; --pl-cat-food: #ff7a59; --pl-cat-move: #a78bfa;
+    --pl-cat-stay: #3ddcc4; --pl-cat-shop: #ff7cbf; --pl-cat-other: #aaa3c7;
+  }
+}
+:root[data-theme="dark"] {
+  --pl-cat-sight: #5cb3ff; --pl-cat-food: #ff7a59; --pl-cat-move: #a78bfa;
+  --pl-cat-stay: #3ddcc4; --pl-cat-shop: #ff7cbf; --pl-cat-other: #aaa3c7;
+}
+.view-plan .cat-sight { --cat: var(--pl-cat-sight); }
+.view-plan .cat-food  { --cat: var(--pl-cat-food); }
+.view-plan .cat-move  { --cat: var(--pl-cat-move); }
+.view-plan .cat-stay  { --cat: var(--pl-cat-stay); }
+.view-plan .cat-shop  { --cat: var(--pl-cat-shop); }
+.view-plan .cat-other { --cat: var(--pl-cat-other); }
+
+/* ---- レイアウト ---- */
+.pl-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
+.pl-main, .pl-side { min-width: 0; }
+.pl-side { display: flex; flex-direction: column; gap: 16px; }
+.pl-head-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.pl-summary { font-size: 13px; }
+
+/* ---- 日 ---- */
+.pl-days { display: flex; flex-direction: column; gap: 16px; }
+.pl-day { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+.pl-day.today { border-color: var(--accent); }
+.pl-day-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 8px 10px 16px;
+  background: var(--surface-2); border-bottom: 1px solid var(--border); }
+.pl-day.today .pl-day-head { background: var(--accent-2); }
+.pl-day.undated .pl-day-head { background: transparent; }
+.pl-day-title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.pl-day-title strong { font-size: 16px; }
+.pl-day-title .muted { font-size: 14px; }
+.pl-day-tools { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.pl-day-cost { font-size: 13px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pl-day-empty { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; padding: 18px 16px;
+  border: none; background: transparent; color: var(--muted); font: inherit; font-size: 14px; cursor: pointer; }
+.pl-day-empty:hover { color: var(--accent); background: var(--accent-2); }
+
+/* ---- 予定アイテム ---- */
+.pl-items { list-style: none; margin: 0; padding: 0; }
+.pl-item { position: relative; display: grid; grid-template-columns: auto 48px minmax(0, 1fr) auto; align-items: start; gap: 4px 10px;
+  padding: 12px 8px 12px 14px; border-top: 1px solid var(--border); }
+.pl-item:first-child { border-top: none; }
+.pl-item::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--cat, var(--border)); }
+.pl-check { display: grid; place-items: center; height: 24px; cursor: pointer; }
+.pl-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.pl-time { font-weight: 700; font-size: 14px; line-height: 24px; font-variant-numeric: tabular-nums; color: var(--text); }
+.pl-body { min-width: 0; cursor: pointer; }
+.pl-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 24px; }
+.pl-cat { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap;
+  color: var(--cat); background: color-mix(in srgb, var(--cat) 14%, transparent); }
+.pl-title { font-size: 15px; overflow-wrap: anywhere; }
+.pl-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: 13px; color: var(--muted); }
+.pl-place { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.pl-maplink { color: var(--accent); font-weight: 600; white-space: nowrap; }
+.pl-maplink:hover { text-decoration: underline; }
+.pl-cost { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.pl-memo { margin-top: 4px; font-size: 13px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pl-actions { display: flex; align-items: center; gap: 0; }
+.pl-actions .icon-btn { width: 32px; height: 32px; color: var(--muted); }
+.pl-actions .icon-btn:hover:not(:disabled) { color: var(--text); }
+.pl-actions .icon-btn:disabled { opacity: .3; cursor: default; background: transparent; }
+.view-plan .pl-del:hover { color: var(--danger); }
+.pl-item.done .pl-title, .pl-item.done .pl-time { text-decoration: line-through; color: var(--muted); }
+.pl-item.done .pl-cat, .pl-item.done .pl-meta, .pl-item.done .pl-memo { opacity: .6; }
+
+/* ---- サイドカード共通 ---- */
+.pl-card { display: flex; flex-direction: column; gap: 12px; }
+.pl-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -4px -6px -4px 0; }
+.pl-card-head h3 { font-size: 16px; }
+.pl-bar { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.pl-bar-fill { height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width .3s ease; }
+.pl-bar.over .pl-bar-fill { background: var(--danger); }
+.pl-bar.complete .pl-bar-fill { background: var(--accent); }
+
+/* ---- 予算 ---- */
+.pl-budget.over { border-color: color-mix(in srgb, var(--danger) 50%, var(--border)); }
+.pl-budget-figures { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.pl-budget-figures > div { display: flex; flex-direction: column; min-width: 0; }
+.pl-budget-figures small { font-size: 12px; }
+.pl-budget-figures strong { font-variant-numeric: tabular-nums; }
+.pl-big { font-size: 24px; line-height: 1.2; }
+.pl-right { text-align: right; align-items: flex-end; }
+.pl-budget-status { font-size: 13px; color: var(--muted); }
+.pl-budget-status.over { color: var(--danger); font-weight: 700; }
+.pl-budget > .btn.small { align-self: flex-start; }
+.pl-done-cost { font-size: 12px; margin-top: -6px; }
+.pl-note { font-size: 13px; }
+.pl-breakdown { list-style: none; margin: 0; padding: 12px 0 0; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
+.pl-bd-row { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.pl-bd-sum { font-weight: 600; font-variant-numeric: tabular-nums; }
+.pl-bd-bar { height: 6px; margin-top: 4px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.pl-bd-bar > div { height: 100%; border-radius: inherit; background: var(--cat); }
+
+/* ---- 持ち物 ---- */
+.pl-count { font-size: 13px; font-weight: 700; color: var(--muted); padding-right: 6px; font-variant-numeric: tabular-nums; }
+.pl-count.complete { color: var(--accent); }
+.pl-pack-add { display: flex; gap: 8px; }
+.pl-pack-add input { flex: 1; min-width: 0; }
+.pl-add-btn { padding: 8px 12px; flex-shrink: 0; }
+.pl-pack-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.pl-pack-item { display: flex; align-items: center; gap: 4px; border-radius: var(--radius-sm); }
+.pl-pack-item:hover { background: var(--surface-2); }
+.pl-pack-item label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 6px 4px 6px 6px; cursor: pointer; }
+.pl-pack-item input { width: 17px; height: 17px; margin: 0; flex-shrink: 0; accent-color: var(--accent); cursor: pointer; }
+.pl-pack-item span { overflow-wrap: anywhere; font-size: 14px; }
+.pl-pack-item.checked span { text-decoration: line-through; color: var(--muted); }
+.pl-pack-item .icon-btn { width: 30px; height: 30px; color: var(--muted); opacity: .6; }
+.pl-pack-item:hover .icon-btn, .pl-pack-item .icon-btn:focus-visible { opacity: 1; }
+.pl-pack-empty { font-size: 13px; padding: 6px 2px; }
+.pl-pack-foot { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* ---- レスポンシブ ---- */
+@media (max-width: 960px) {
+  .pl-layout { grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; }
+}
+@media (max-width: 760px) {
+  .pl-layout { grid-template-columns: minmax(0, 1fr); }
+  .pl-item { grid-template-columns: auto 44px minmax(0, 1fr); padding-right: 10px; }
+  .pl-actions { grid-column: 2 / -1; justify-content: flex-end; margin: -2px -4px -6px 0; }
+  .pl-pack-item .icon-btn { opacity: 1; }
+}
+@media (hover: none) {
+  .pl-pack-item .icon-btn { opacity: 1; }
+}

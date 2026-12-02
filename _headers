@@ -1,0 +1,8 @@
+# Cloudflare Pages 用のレスポンスヘッダー（npm run build で www/ に同梱）
+/sw.js
+  Cache-Control: no-cache
+/manifest.webmanifest
+  Content-Type: application/manifest+json
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
