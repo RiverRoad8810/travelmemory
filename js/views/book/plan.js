@@ -4,7 +4,8 @@
 // ページの形（render.js が描く）:
 //   { id, type, variant?, day?: 'YYYY-MM-DD', dayIndex?: 1 始まり,
 //     mediaIds: [], focus: { [mediaId]: [fx, fy] }, captions: { [mediaId]: '...' },
-//     title?, subtitle?, text?, meta?: { time?, place?, mood?, moodLabel?, label? }, createdAt?（裏表紙）,
+//     title?, subtitle?, text?, meta?: { time?, place?, mood?, moodLabel?, label?, dateRange?: {start, end}（表紙・裏表紙） },
+//     createdAt?（裏表紙）,
 //     ※ title が無いページは描画側の標準の見出しを使う（目次・ルート・まとめ）
 //     items?: [{ time, title, place, category, page? }],
 //     stats?: { days, places, photos, entries, total, perPerson, currency: 'JPY', topMoodLabel } }
@@ -60,7 +61,6 @@ function ymdOf(d) { const t = new Date(d); return `${t.getFullYear()}-${pad(t.ge
 const tms = (m) => { const t = Date.parse(m.takenAt || m.createdAt || ''); return Number.isFinite(t) ? t : 0; };
 const dayNum = (s) => Math.round(Date.parse(s + 'T00:00:00') / 864e5);
 function shortDate(s) { const d = new Date(s + 'T00:00:00'); return `${d.getMonth() + 1}/${d.getDate()}(${WEEK[d.getDay()]})`; }
-function dotDate(s) { const d = new Date(s + 'T00:00:00'); return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())}`; }
 function tripDayList(trip) {
   if (!trip?.startDate) return [];
   const out = [];
@@ -73,12 +73,6 @@ const ratio = (m) => (m?.width > 0 && m?.height > 0 ? m.width / m.height : 4 / 3
 const isPortrait = (m) => ratio(m) < 0.9;
 const isLandscape = (m) => ratio(m) > 1.15;
 const pixels = (m) => (m?.width || 0) * (m?.height || 0);
-function dateRange(trip, days) {
-  const a = trip?.startDate || days[0], b = trip?.endDate || days.at(-1) || a;
-  if (!a) return '';
-  if (a === b) return dotDate(a);
-  return `${dotDate(a)} — ${a.slice(0, 4) === b.slice(0, 4) ? dotDate(b).slice(5) : dotDate(b)}`;
-}
 const uniq = (arr) => [...new Set(arr.filter(Boolean))];
 
 /** 写真ページの共通の形 */
@@ -152,17 +146,18 @@ function openerScore(m) {
  * 旅程が無い、または旅程内の写真が半分未満なら撮影日ごとにまとめる。
  * @returns {{ key, date, label, index, photos[] }[]}
  */
-export function groupDays(photos, trip) {
+export function groupDays(photos, trip, useTrip = checkPhotoDates({ trip, media: photos }).useTrip) {
   const days = tripDayList(trip);
   const byDate = () => {
+    // 撮影日ごと。「n日目」は最初の撮影日から数える（写真の無い日があっても日付と食い違わない）
     const map = new Map();
     for (const m of photos) { const d = ymdOf(tms(m)); if (!map.has(d)) map.set(d, []); map.get(d).push(m); }
-    return [...map.keys()].sort().map((d, i) => ({ key: d, date: d, label: `${i + 1}日目`, index: i + 1, photos: map.get(d) }));
+    const keys = [...map.keys()].sort();
+    const base = keys.length ? dayNum(keys[0]) : 0;
+    return keys.map((d) => { const i = dayNum(d) - base + 1; return { key: d, date: d, label: `${i}日目`, index: i, photos: map.get(d) }; });
   };
-  if (!days.length) return byDate();
+  if (!useTrip) return byDate();
   const first = dayNum(days[0]), last = dayNum(days.at(-1));
-  const inside = photos.filter((m) => { const n = dayNum(ymdOf(tms(m))); return n >= first && n <= last; });
-  if (photos.length && inside.length < photos.length / 2) return byDate();
   const out = days.map((d, i) => ({ key: d, date: d, label: `${i + 1}日目`, index: i + 1, photos: [] }));
   const before = { key: 'before', date: '', label: '出発前', index: null, photos: [] };
   const after = { key: 'after', date: '', label: '帰ったあと', index: null, photos: [] };
@@ -231,7 +226,8 @@ function layoutPhotos(photos, slots, history, takeRest, mk, offset = 0) {
         if (r) { pages.push(r); continue; }
         // 休みページも無い: 直前の写真ページ（この日のもの）にくっつける
         const before = all().at(-2);
-        if (lists.has(prev) && prev.mediaIds.length + n <= 4 && before?.type !== 'photo' + (prev.mediaIds.length + n)) {
+        const beforeHeavy = isPhotoPage(before) && before.mediaIds.length >= 3; // くっつけると休みページでなくなる
+        if (lists.has(prev) && !beforeHeavy && prev.mediaIds.length + n <= 4 && before?.type !== 'photo' + (prev.mediaIds.length + n)) {
           const merged = [...lists.get(prev), ...photos.slice(i, i + n)];
           const np = pickLayout(merged, false, mk);
           np.id = prev.id;
@@ -288,8 +284,11 @@ export function planBook({ trip = {}, media = [], plans = [], entries = [], expe
   // 表紙
   const cover = photos.slice().sort((a, b) => coverScore(b, t0, t1, trip) - coverScore(a, t0, t1, trip))[0] || null;
   const reuseCover = photos.length <= 12; // 写真が少ないときは表紙の写真も中で使う
-  const groups = groupDays(photos, trip);
-  const tripDays = tripDayList(trip);
+  // 日付の出どころは 1 つ: 旅程が写真に合っていれば旅程、合っていなければ写真の撮影日
+  const dates = checkPhotoDates({ trip, media: images });
+  const groups = groupDays(photos, trip, dates.useTrip);
+  const tripDays = dates.useTrip ? tripDayList(trip) : [];
+  const range = dates.range; // 表紙・裏表紙に表示する期間（描画側は meta.dateRange を優先する）
 
   // 日ごとの予定・日記（g.dates に含まれる日のもの）
   const outside = (g) => g.key === 'before' || g.key === 'after';
@@ -356,7 +355,7 @@ export function planBook({ trip = {}, media = [], plans = [], entries = [], expe
   const coverPage = {
     id: mk(), type: 'cover', mediaIds: cover ? [cover.id] : [], focus: {}, captions: cover ? captionsOf([cover]) : {},
     title: trip.title || '旅の思い出', subtitle: trip.destination || '', // subtitle = 地名（日付は描画側が旅程から出す）
-    meta: { place: trip.destination || '' },
+    meta: { place: trip.destination || '', dateRange: range },
   };
   pages.push(coverPage);
   const contents = { id: mk(), type: 'contents', mediaIds: [], focus: {}, captions: {}, items: [] }; // title が空なら描画側の標準（旅のタイトル）
@@ -374,11 +373,16 @@ export function planBook({ trip = {}, media = [], plans = [], entries = [], expe
     // 地名は観光・食事などを優先（移動・宿泊の駅やホテルは最後に）
     const sights = ps.filter((p) => !['移動', '宿泊'].includes(p.category));
     const placeNames = uniq([...sights.map((p) => p.place || p.title), ...es.map((e) => e.place), ...ps.map((p) => p.place || p.title)]).slice(0, 3);
+    // 地名が無い日の見出し: 1 日だけの旅・最初の日は旅先 → よく出るタグ・キャプション → 空（「n日目」は描画側の DAY n と重なるので使わない）
+    const fallbackTitle = () => {
+      if (trip.destination && (info.length === 1 || di === 0)) return trip.destination;
+      return mostCommon(g.photos.flatMap((m) => m.tags || []), 1) || mostCommon(g.photos.map((m) => m.caption?.trim()), 2) || '';
+    };
     const openerPage = {
       id: mk(), type: 'day', day: g.date || undefined, dayIndex: g.index || undefined,
       mediaIds: opener ? [opener.id] : [], focus: {}, captions: opener ? captionsOf([opener]) : {},
       // DAY n と日付は描画側が出すので、title は地名（出発前・帰ったあとは見出し）
-      title: g.index ? (placeNames.join('・') || g.label) : g.label, subtitle: g.index ? '' : placeNames.join('・'),
+      title: g.index ? (placeNames.join('・') || fallbackTitle()) : g.label, subtitle: g.index ? '' : placeNames.join('・'),
       meta: { place: placeNames[0] || '', label: g.label },
     };
     pages.push(openerPage);
@@ -423,7 +427,7 @@ export function planBook({ trip = {}, media = [], plans = [], entries = [], expe
   const moodCount = {};
   for (const e of entries) { const k = moodKey(e.mood); if (k) moodCount[k] = (moodCount[k] || 0) + 1; }
   const topMood = Object.entries(moodCount).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
-  const nDays = tripDays.length || groups.filter((g) => g.index).length;
+  const nDays = range ? dayNum(range.end) - dayNum(range.start) + 1 : 0;
   const summaryPhotos = photos.filter((m) => m !== cover).sort((a, b) => coverScore(b, t0, t1, trip) - coverScore(a, t0, t1, trip)).slice(0, 2)
     .sort((a, b) => tms(a) - tms(b));
   pages.push({
@@ -436,7 +440,7 @@ export function planBook({ trip = {}, media = [], plans = [], entries = [], expe
   });
   pages.push({
     id: mk(), type: 'back', mediaIds: [], focus: {}, captions: {},
-    createdAt: new Date().toISOString(),
+    createdAt: new Date().toISOString(), meta: { dateRange: range },
   });
 
   fixLoneOpeners(pages);
@@ -444,6 +448,33 @@ export function planBook({ trip = {}, media = [], plans = [], entries = [], expe
   syncContents(pages);
   return pages;
 }
+/** いちばん多く出てくる値（min 回以上。無ければ ''） */
+function mostCommon(list, min = 1) {
+  const c = new Map();
+  for (const v of list) if (v) c.set(v, (c.get(v) || 0) + 1);
+  let best = '', n = 0;
+  for (const [v, k] of c) if (k > n) { best = v; n = k; }
+  return n >= min ? best : '';
+}
+
+/**
+ * 写真の撮影日と旅の日付を比べる（アルバムの日付の出どころを決める。book.js の注意表示も同じ判定を使う）
+ * - useTrip: 旅程を使う（旅程があり、写真の半分以上が旅程内）
+ * - mismatch: 写真があるのに旅程が無い、または写真の半分より多くが旅程外
+ * - range: アルバムに表示する期間 {start, end}（'YYYY-MM-DD'）。useTrip なら旅程、そうでなければ撮影日の最初〜最後
+ */
+export function checkPhotoDates({ trip = {}, media = [] } = {}) {
+  const imgs = media.filter((m) => m && m.type !== 'video' && tms(m));
+  const ds = imgs.map((m) => ymdOf(tms(m))).sort();
+  const photoStart = ds[0] || '', photoEnd = ds.at(-1) || '';
+  const tripStart = trip.startDate || '', tripEnd = trip.endDate || trip.startDate || '';
+  const outside = tripStart ? ds.filter((d) => d < tripStart || d > tripEnd).length : ds.length;
+  const mismatch = ds.length > 0 && (!tripStart || outside > ds.length / 2);
+  const useTrip = !!tripStart && !mismatch;
+  const range = useTrip ? { start: tripStart, end: tripEnd } : photoStart ? { start: photoStart, end: photoEnd } : null;
+  return { mismatch, useTrip, noDates: !tripStart, photoStart, photoEnd, tripStart, tripEnd, outside, total: ds.length, range };
+}
+
 /** ページ数の目安（写真が少ない旅は下回ることがある） */
 export const PAGE_RANGE = { min: MIN_PAGES, max: MAX_PAGES };
 

@@ -7,7 +7,7 @@
 import { db, uid, mediaURL } from '../db.js';
 import { h, icon, modal, toast, confirmDialog, empty, field } from '../ui.js';
 import { shareFile, saveOrShare } from '../native.js';
-import { planBook, pageTypesFor, relayout, newPhotoPage, syncContents, PAGE_LABELS, isPhotoPage } from './book/plan.js';
+import { planBook, pageTypesFor, relayout, newPhotoPage, syncContents, checkPhotoDates, PAGE_LABELS, isPhotoPage } from './book/plan.js';
 import { makePdf } from './book/pdf.js';
 import * as Render from './book/render.js';
 import { THEMES } from './book/themes.js';
@@ -60,6 +60,41 @@ export default {
     const plan = () => planBook({ trip, media, plans, entries, expenses });
     const renderCtx = (theme, i, count, scale) => ({ theme, trip, mediaById, pageNumber: i + 1, pageCount: count, scale });
 
+    // ---- 写真の撮影日と旅の日付が合わないときの注意（タップしたときだけ旅の日付を直す） ----
+    const slash = (d) => d.replace(/-/g, '/');
+    const rangeText = (a, b) => (!a ? '' : a === b ? slash(a) : `${slash(a)}〜${a.slice(0, 4) === b.slice(0, 4) ? slash(b).slice(5) : slash(b)}`);
+    const noticeKey = (c) => `tm-bk-date:${tripId}:${c.tripStart}|${c.tripEnd}|${c.photoStart}|${c.photoEnd}`;
+    /** 注意カード。合っていれば null。onFixed は旅の日付を直したあとに呼ぶ */
+    function dateNotice({ dismissible = false, onFixed } = {}) {
+      const c = checkPhotoDates({ trip, media });
+      if (!c.mismatch) return null;
+      if (dismissible) { try { if (localStorage.getItem(noticeKey(c))) return null; } catch { /* 使えなくても表示する */ } }
+      const photos = rangeText(c.photoStart, c.photoEnd);
+      const msg = c.noDates
+        ? `旅の日付が入っていません。写真の撮影日（${photos}）を旅の日付にできます`
+        : `写真の撮影日（${photos}）と旅の日付（${rangeText(c.tripStart, c.tripEnd)}）が違います`;
+      const fixBtn = h('button.btn.small', { type: 'button', onclick: fix }, icon('clock', 16), '旅の日付を写真に合わせる');
+      const card = h('div.bk-notice', { role: 'status' },
+        h('span.bk-notice-icon', icon('warning', 20)),
+        h('div.bk-notice-text', h('strong', msg), h('small.muted', 'アルバムの日付は、いまは写真の撮影日で表示しています。'), h('div.bk-notice-actions', fixBtn)),
+        dismissible ? h('button.icon-btn.bk-notice-close', { type: 'button', 'aria-label': 'この注意を閉じる', title: '閉じる', onclick: () => {
+          try { localStorage.setItem(noticeKey(c), '1'); } catch { /* 保存できなくても閉じる */ }
+          card.remove();
+        } }, icon('close', 18)) : null);
+      async function fix() {
+        fixBtn.disabled = true;
+        try {
+          trip.startDate = c.photoStart; trip.endDate = c.photoEnd;
+          await db.put('trips', trip);
+          await ctx.refreshTrip();
+          card.remove();
+          toast(`旅の日付を ${rangeText(c.photoStart, c.photoEnd)} にしました`);
+          await onFixed?.();
+        } catch (e) { console.error(e); toast('旅の日付を変えられませんでした'); fixBtn.disabled = false; }
+      }
+      return card;
+    }
+
     const sub = ctx.sub;
     if (!sub && books.length) { location.replace(`${base}/book/${books[0].id}`); return () => {}; }
     if (sub && sub !== 'new') {
@@ -106,6 +141,7 @@ export default {
       const go = h('button.btn.primary.bk-make', { type: 'button', onclick: make }, icon('sparkle'), 'アルバムをつくる');
       root.replaceChildren(
         head,
+        dateNotice({ onFixed: () => { if (!disposed) createScreen(); } }),
         h('p.bk-lead.muted', `写真${images.length}枚から、${nPages}ページのアルバムを自動で作ります。あとから写真やレイアウトを変えられます。`),
         h('h3.bk-sub', 'デザインを選ぶ'),
         h('div.bk-theme-cards', { role: 'group', 'aria-label': 'デザイン' }, cards.map((c) => c.card)),
@@ -167,6 +203,7 @@ export default {
           h('a.bk-back', { href: `${base}/works` }, icon('back', 18), '作品'),
           titleEl,
           h('button.icon-btn.bk-more', { type: 'button', 'aria-label': 'アルバムのメニュー', title: 'メニュー', onclick: bookMenu }, icon('more', 22))),
+        dateNotice({ dismissible: true, onFixed: afterDateFix }),
         themeChips,
         h('div.bk-stage', strip,
           h('div.bk-nav', prevBtn, count, nextBtn)),
@@ -301,6 +338,18 @@ export default {
             },
           }],
         });
+      }
+      /** 旅の日付を直したあと: 作り直すか聞く。作り直さないなら表紙・裏表紙の期間だけ更新して描き直す */
+      async function afterDateFix() {
+        if (disposed) return;
+        if (await confirmDialog('アルバムを作り直しますか？ 新しい日付でページを組み直します（手で変えた内容は元に戻ります）。', { okLabel: '作り直す', danger: false })) {
+          book.pages = plan(); current = 0;
+          await saveNow(); buildStrip(); toast('作り直しました');
+          return;
+        }
+        const range = checkPhotoDates({ trip, media }).range;
+        for (const p of book.pages) if (p.type === 'cover' || p.type === 'back') p.meta = { ...(p.meta || {}), dateRange: range };
+        await saveNow(); invalidateAll(); pump();
       }
       async function regenerate() {
         if (!(await confirmDialog('アルバムを作り直しますか？ 手で変えたページの内容は元に戻ります。', { okLabel: '作り直す' }))) return;

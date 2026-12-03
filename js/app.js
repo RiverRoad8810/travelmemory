@@ -414,7 +414,14 @@ async function renderTrip(tripId, tab, sub) {
 
   const ctx = {
     trip, tripId, sub, navigate,
-    refreshTrip: async () => Object.assign(trip, await db.get('trips', tripId)),
+    refreshTrip: async () => {
+      Object.assign(trip, await db.get('trips', tripId));
+      // 上部バーのタイトル・日付も最新にする
+      const d = tripDays(trip);
+      header.querySelector('.trip-title h2').textContent = trip.title;
+      header.querySelector('.trip-title small').textContent = [trip.destination, d.length ? `${fmtDate(d[0])} – ${fmtDate(d.at(-1))}（${d.length}日間）` : ''].filter(Boolean).join(' · ');
+      return trip;
+    },
   };
   cleanup = await view.render(root, ctx);
 }
