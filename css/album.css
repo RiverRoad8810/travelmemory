@@ -20,14 +20,22 @@ body.album-noscroll { overflow: hidden; }
 .album-tools { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
 .album-tools-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
 .album-seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 999px; background: var(--surface-2); max-width: 100%; }
-.album-seg-btn { display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; border: 0; border-radius: 999px; background: transparent;
+.album-seg-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; padding: 6px 12px; border: 0; border-radius: 999px; background: transparent;
   color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .album-seg-btn:hover { color: var(--text); }
 .album-seg-btn.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
 .album-count { font-size: 11px; font-weight: 600; color: var(--muted); opacity: .85; }
-.album-sort { width: auto; max-width: 100%; padding: 7px 10px; font-size: 13px; border-radius: 999px; }
-.album-tagrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.album-tagrow-label { font-size: 12px; font-weight: 700; color: var(--muted); margin-right: 2px; }
+.album-tools-sub { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.album-sort { width: auto; max-width: 100%; min-height: 44px; padding: 7px 10px; font-size: 13px; border-radius: 999px; }
+.album-tagtoggle { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; max-width: 50vw; min-height: 44px; padding: 6px 12px 6px 14px;
+  border: 2px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+.album-tagtoggle span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.album-tagtoggle:hover { background: var(--surface-2); }
+.album-tagtoggle.open { border-color: var(--ink-line); }
+.album-tagtoggle.active { background: var(--sun); border-color: var(--ink-line); color: var(--ink-line); }
+.album-tagrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 10px; border-radius: var(--radius-sm); background: var(--surface-2); animation: fade .15s; }
+.album-tagrow .album-tag { min-height: 40px; padding: 4px 12px; }
+.album-tag-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .album-tag { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border);
   background: var(--surface); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .album-tag:hover { background: var(--surface-2); }
@@ -45,7 +53,12 @@ body.album-noscroll { overflow: hidden; }
 @keyframes album-spin { to { transform: rotate(360deg); } }
 
 /* ---- 日ごとのグリッド ---- */
-.album-loading { padding: 40px 0; text-align: center; }
+.album-loading { padding-top: 8px; }
+/* 共通の .skeleton（シマー）が無い場合の控えめな代替。:where で詳細度 0 にして共通側を優先する */
+:where(.album-sk) { display: block; background: var(--surface-2); animation: album-sk-pulse 1.2s ease-in-out infinite alternate; }
+@keyframes album-sk-pulse { from { opacity: 1; } to { opacity: .55; } }
+.album-sk-head { width: 160px; max-width: 50%; height: 22px; margin: 8px 0 14px; border-radius: 999px; }
+.album-sk-tile { aspect-ratio: 1; width: 100%; border-radius: var(--radius-sm); }
 .album-day { margin-bottom: 22px; }
 .album-day-head { position: sticky; top: var(--sticky-offset); z-index: 5; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0;
   background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(6px); }
@@ -89,9 +102,10 @@ body.album-noscroll { overflow: hidden; }
 .album-selbar[hidden] { display: none; }
 .album-selbar { padding-right: 6px; }
 .album-selbar-info { display: flex; align-items: center; gap: 12px; font-size: 14px; }
-.album-selbar-close { width: 32px; height: 32px; }
+.album-selbar-close { width: 44px; height: 44px; }
+.album-selbar-actions .btn { min-height: 44px; }
 .album-selbar-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.album-linkbtn { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.album-linkbtn { min-height: 44px; border: 0; background: none; padding: 0 4px; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .album-sugg { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 
 /* ---- ドロップ領域 ---- */
@@ -113,7 +127,7 @@ body.album-noscroll { overflow: hidden; }
 .av-counter { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .av-name { font-size: 13px; opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .av-top-actions { display: flex; gap: 4px; }
-.av-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; border: 0; background: transparent; color: inherit; cursor: pointer; }
+.av-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 0; background: transparent; color: inherit; cursor: pointer; }
 .av-icon:hover { background: var(--album-scrim); }
 .av-main { flex: 1; min-height: 0; display: flex; }
 .av-stage { position: relative; flex: 1; min-width: 0; display: grid; place-items: center; overflow: hidden; touch-action: pan-y pinch-zoom; }
@@ -139,8 +153,8 @@ body.album-noscroll { overflow: hidden; }
 .av-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 8px; min-height: 42px; border: 1px solid var(--border);
   border-radius: var(--radius-sm); background: var(--surface); cursor: text; }
 .av-tags:focus-within { border-color: var(--accent); outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent); }
-.av-tag { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 10px; border-radius: 999px; background: var(--accent-2); color: var(--accent); font-size: 13px; font-weight: 600; max-width: 100%; }
-.av-tag button { display: grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
+.av-tag { display: inline-flex; align-items: center; gap: 3px; padding: 1px 2px 1px 10px; border-radius: 999px; background: var(--accent-2); color: var(--accent); font-size: 13px; font-weight: 600; max-width: 100%; }
+.av-tag button { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
 .av-tag button:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
 .av-tag-input { flex: 1 1 120px; min-width: 100px; width: auto; border: 0; padding: 4px 2px; background: transparent; }
 .av-tag-input:focus { outline: none; }
@@ -163,17 +177,18 @@ body.album-noscroll { overflow: hidden; }
 @media (max-width: 600px) {
   .album-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; }
   .album-tile { border-radius: 4px; }
-  .album-day-head { top: 104px; }
   .album-head-actions { width: 100%; }
   .album-head-actions .btn { flex: 1 1 auto; }
   .album-seg { width: 100%; justify-content: space-between; }
   .album-seg-btn { flex: 1 1 auto; justify-content: center; padding: 6px 8px; }
-  .album-sort { width: 100%; }
+  .album-tools-sub { width: 100%; }
+  .album-sort { flex: 1 1 auto; min-width: 0; }
   .album-badge { font-size: 10px; padding: 1px 6px; }
   .album-badge.video { right: 4px; bottom: 4px; }
   .album-fav { left: 4px; bottom: 4px; width: 20px; height: 20px; }
   .album-fav svg { width: 12px; height: 12px; }
-  .album-selbar { bottom: 8px; padding: 8px 8px 8px 12px; }
+  .album-selbar { padding: 8px 8px 8px 12px; }
+  .album-sk-tile { border-radius: 4px; }
   .album-selbar-info { width: 100%; }
   .album-selbar-close { margin-left: auto; }
   .album-selbar-actions { width: 100%; }

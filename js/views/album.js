@@ -69,10 +69,12 @@ export default {
       all: [],
       filter: 'all',          // all | image | video | fav
       tag: null,              // 絞り込み中のタグ
+      tagsOpen: false,        // タグ絞り込みの表示
       sort: loadSort(),       // asc | desc
       selecting: false,
       selected: new Set(),
       busy: false,
+      loaded: false,
     };
     let disposed = false;
     let viewer = null;
@@ -131,6 +133,7 @@ export default {
       const list = await db.byTrip('media', ctx.tripId);
       if (disposed) return;
       S.all = list;
+      S.loaded = true;
       for (const id of [...S.selected]) if (!byId(id)) S.selected.delete(id);
       if (S.tag && !allTags().some(([t]) => t === S.tag)) S.tag = null;
       renderAll();
@@ -153,13 +156,14 @@ export default {
       head.replaceChildren(
         h('div.album-title',
           h('h2', 'アルバム'),
-          h('p.album-stats.muted', `写真 ${photos}枚・動画 ${videos}本・合計 ${fmtBytes(size)}`),
+          h('p.album-stats.muted', S.loaded ? `写真 ${photos}枚・動画 ${videos}本・合計 ${fmtBytes(size)}` : '読み込み中…'),
         ),
         h('div.album-head-actions',
           S.all.length ? h('button.btn' + (S.selecting ? '.is-on' : ''), {
             type: 'button', onclick: () => setSelecting(!S.selecting), 'aria-pressed': String(S.selecting),
           }, icon(S.selecting ? 'close' : 'check', 16), S.selecting ? '選択を終了' : '選択') : null,
-          h('button.btn.primary', { type: 'button', onclick: upload, disabled: S.busy }, icon('plus', 16), '写真・動画を追加'),
+          // 空のときは空状態のボタンだけにする（主ボタンは常に 1 つ）
+          S.all.length ? h('button.btn.primary', { type: 'button', onclick: upload, disabled: S.busy }, icon('plus', 16), '写真・動画を追加') : null,
         ),
       );
     }
@@ -188,16 +192,21 @@ export default {
       h('option', { value: 'desc', selected: S.sort === 'desc' }, '撮影日時 降順（新しい順）'));
 
       const tags = allTags();
-      const tagRow = tags.length ? h('div.album-tagrow', { 'aria-label': 'タグで絞り込み' },
-        h('span.album-tagrow-label', 'タグ'),
+      const tagsOpen = S.tagsOpen || !!S.tag;
+      const tagToggle = tags.length ? h('button.album-tagtoggle' + (tagsOpen ? '.open' : '') + (S.tag ? '.active' : ''), {
+        type: 'button', 'aria-expanded': String(tagsOpen), 'aria-controls': 'album-tagrow',
+        onclick: () => { S.tagsOpen = !tagsOpen; if (!S.tagsOpen) S.tag = null; renderTools(); renderBody(); },
+      }, icon('tag', 15), h('span', S.tag ? S.tag : 'タグ'), icon(tagsOpen ? 'up' : 'down', 14)) : null;
+
+      const tagRow = tags.length && tagsOpen ? h('div.album-tagrow#album-tagrow', { role: 'group', 'aria-label': 'タグで絞り込み' },
         tags.map(([t, n]) => h('button.album-tag' + (S.tag === t ? '.active' : ''), {
           type: 'button', 'aria-pressed': String(S.tag === t),
-          onclick: () => { S.tag = S.tag === t ? null : t; renderTools(); renderBody(); },
-        }, '#' + t, h('span.album-count', n))),
-        S.tag ? h('button.album-tag.clear', { type: 'button', onclick: () => { S.tag = null; renderTools(); renderBody(); } }, icon('close', 12), '解除') : null,
+          onclick: () => { S.tag = S.tag === t ? null : t; if (!S.tag) S.tagsOpen = true; renderTools(); renderBody(); },
+        }, icon('tag', 12), h('span.album-tag-name', t), h('span.album-count', n))),
+        S.tag ? h('button.album-tag.clear', { type: 'button', onclick: () => { S.tag = null; S.tagsOpen = true; renderTools(); renderBody(); } }, icon('close', 12), '解除') : null,
       ) : null;
 
-      tools.replaceChildren(...[h('div.album-tools-row', seg, sort), tagRow].filter(Boolean));
+      tools.replaceChildren(h('div.album-tools-row', seg, h('div.album-tools-sub', sort, tagToggle)), tagRow);
     }
 
     function thumbEl(m) {
@@ -240,7 +249,7 @@ export default {
       const list = visible();
       if (!list.length) {
         body.replaceChildren(empty('album', '条件に合う写真・動画がありません', '絞り込みを変更してください。',
-          h('button.btn', { type: 'button', onclick: () => { S.filter = 'all'; S.tag = null; renderTools(); renderBody(); } }, '絞り込みを解除')));
+          h('button.btn', { type: 'button', onclick: () => { S.filter = 'all'; S.tag = null; S.tagsOpen = false; renderTools(); renderBody(); } }, '絞り込みを解除')));
         return;
       }
       const ids = list.map((m) => m.id);
@@ -311,7 +320,7 @@ export default {
         ),
         h('div.album-selbar-actions',
           h('button.btn.small', { type: 'button', disabled: !n, onclick: bulkFavorite }, icon('heart', 14), allFav ? 'お気に入り解除' : 'お気に入り'),
-          h('button.btn.small', { type: 'button', disabled: !n, onclick: bulkTag }, '#', 'タグ追加'),
+          h('button.btn.small', { type: 'button', disabled: !n, onclick: bulkTag }, icon('tag', 14), 'タグ追加'),
           h('button.btn.small.danger', { type: 'button', disabled: !n, onclick: bulkDelete }, icon('trash', 14), '削除'),
         ),
       );
@@ -342,7 +351,7 @@ export default {
               if (!cur.includes(t)) input.value = [...cur, t].join(', ');
               input.focus();
             },
-          }, '#' + t))) : null,
+          }, icon('tag', 12), h('span.album-tag-name', t)))) : null,
       );
       const apply = async () => {
         const add = normTags(splitTags(input.value));
@@ -559,12 +568,12 @@ export default {
           if (!mm) return;
           const tags = mm.tags || [];
           tagWrap.replaceChildren(
-            ...tags.map((t) => h('span.av-tag', '#' + t,
+            ...tags.map((t) => h('span.av-tag', icon('tag', 12), h('span.album-tag-name', t),
               h('button', { type: 'button', 'aria-label': `タグ「${t}」を削除`, onclick: () => setTags(tags.filter((x) => x !== t)) }, icon('close', 12)))),
             tagInput,
           );
           const sugg = allTags().map(([t]) => t).filter((t) => !tags.includes(t)).slice(0, 12);
-          suggWrap.replaceChildren(...sugg.map((t) => h('button.album-tag', { type: 'button', onclick: () => setTags([...tags, t]) }, '+ #' + t)));
+          suggWrap.replaceChildren(...sugg.map((t) => h('button.album-tag', { type: 'button', 'aria-label': `タグ「${t}」を追加`, onclick: () => setTags([...tags, t]) }, icon('plus', 12), h('span.album-tag-name', t))));
           suggWrap.hidden = !sugg.length;
         };
         const setTags = async (tags) => {
@@ -706,9 +715,16 @@ export default {
       return api;
     }
 
+    /** 読み込み中のプレースホルダー（日見出し + タイル） */
+    function skeleton() {
+      return h('div.album-loading', { 'aria-busy': 'true', 'aria-label': '読み込み中' },
+        h('div.album-sk-head.album-sk.skeleton'),
+        h('div.album-grid', Array.from({ length: 9 }, () => h('div.album-sk-tile.album-sk.skeleton'))));
+    }
+
     // ---------- 初期化 ----------
     renderHead();
-    body.append(h('div.album-loading.muted', '読み込み中…'));
+    body.append(skeleton());
     await load();
     if (ctx.sub && byId(ctx.sub)) {
       const ids = visible().map((m) => m.id);

@@ -11,6 +11,11 @@
 //   shows    {id, tripId, title, mediaIds:[], settings:{}, createdAt}
 
 import { readExifDate } from './exif.js';
+import { toast } from './ui.js';
+
+/** 1 ファイルの上限（端末の容量を守るため）。動画は約 5 分の HD まで */
+export const MAX_VIDEO_BYTES = 500 * 1048576;
+export const MAX_IMAGE_BYTES = 50 * 1048576;
 
 const DB_NAME = 'travelmemory';
 const DB_VERSION = 2; // v2: expenses を追加（既存データはそのまま。足りないストアだけ作る）
@@ -108,9 +113,15 @@ function revokeAll() { for (const u of urlCache.values()) URL.revokeObjectURL(u)
 /** File 群を取り込み media として保存（サムネイル・尺・撮影日時を付与）。保存済み media 配列を返す */
 export async function addMediaFiles(tripId, files, extra = {}) {
   const out = [];
+  const skipped = { big: 0, full: 0 };
+  let free = Infinity;
+  try { const est = await navigator.storage?.estimate?.(); if (est?.quota) free = est.quota - est.usage; } catch { /* 非対応 */ }
   for (const file of files) {
     const type = file.type.startsWith('video') ? 'video' : file.type.startsWith('image') ? 'image' : null;
     if (!type) continue;
+    if (file.size > (type === 'video' ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES)) { skipped.big++; continue; }
+    if (file.size * 1.2 > free) { skipped.full++; continue; }
+    free -= file.size * 1.1;
     const meta = type === 'image' ? await imageMeta(file) : await videoMeta(file);
     const shot = type === 'image' ? await readExifDate(file) : null; // 撮影日時（EXIF）を優先
     const m = {
@@ -122,6 +133,8 @@ export async function addMediaFiles(tripId, files, extra = {}) {
     await db.put('media', m);
     out.push(m);
   }
+  if (skipped.big) toast(`${skipped.big}件は大きすぎるため追加しませんでした（動画は ${MAX_VIDEO_BYTES / 1048576} MB まで）`, 5000);
+  if (skipped.full) toast(`保存容量が足りないため ${skipped.full}件を追加できませんでした。バックアップして古い動画を整理してください`, 6000);
   return out;
 }
 

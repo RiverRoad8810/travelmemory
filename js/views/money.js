@@ -4,14 +4,16 @@ import { h, icon, modal, field, confirmDialog, toast, fmtDate, tripDays, ymd, ye
 
 /** カテゴリ（計画タブと共通。色は css/planner.css の --pl-cat-<slug> を使う） */
 const CATS = [
-  { key: '観光', slug: 'sight', emoji: '📸' },
-  { key: '食事', slug: 'food', emoji: '🍽️' },
-  { key: '移動', slug: 'move', emoji: '🚃' },
-  { key: '宿泊', slug: 'stay', emoji: '🏨' },
-  { key: '買い物', slug: 'shop', emoji: '🛍️' },
-  { key: 'その他', slug: 'other', emoji: '📌' },
+  { key: '観光', slug: 'sight', icon: 'camera' },
+  { key: '食事', slug: 'food', icon: 'food' },
+  { key: '移動', slug: 'move', icon: 'train' },
+  { key: '宿泊', slug: 'stay', icon: 'bed' },
+  { key: '買い物', slug: 'shop', icon: 'bag' },
+  { key: 'その他', slug: 'other', icon: 'tag' },
 ];
 const catOf = (name) => CATS.find((c) => c.key === name) || CATS[CATS.length - 1];
+/** カテゴリ色のタイル + SVG アイコン（.mn-cat-<slug> で --cat を設定） */
+const catTile = (c, small = false) => h(`span.mn-tile.mn-cat-${c.slug}${small ? '.sm' : ''}`, { 'aria-hidden': 'true' }, icon(c.icon, small ? 15 : 18));
 
 /** メンバーの色（キー → CSS 変数 --mn-c-<key>） */
 const COLORS = ['coral', 'sky', 'sun', 'mint', 'grape', 'pink', 'orange', 'leaf'];
@@ -163,8 +165,8 @@ export default {
       h('div.section-head.mn-head',
         h('div.mn-head-title', h('h2', 'お金'), headInfo),
         h('div.toolbar',
-          h('button.btn.small', { onclick: editMembers }, icon('edit', 14), 'メンバー'),
-          h('button.btn.small', { onclick: editCurrencies }, '¤ 通貨'),
+          h('button.btn.small.mn-tool', { onclick: editMembers }, icon('edit', 14), 'メンバー'),
+          h('button.btn.small.mn-tool', { onclick: editCurrencies }, icon('wallet', 14), '通貨'),
         ),
       ),
       membersBar,
@@ -179,7 +181,7 @@ export default {
       const ms = members();
       membersBar.replaceChildren(
         ...ms.map((m) => h('span.mn-member', { style: { '--mc': colorVar(m.color) } }, h('i.mn-dot'), m.name)),
-        isGroup() ? null : h('button.mn-hint-btn', { onclick: editMembers }, '＋ 一緒に行く人を追加すると割り勘できます'),
+        isGroup() ? null : h('button.mn-hint-btn', { onclick: editMembers }, icon('plus', 14), '一緒に行く人を追加すると割り勘できます'),
       );
     }
 
@@ -214,10 +216,10 @@ export default {
         bar('予定（計画の費用）', planned, 'plan'),
         bar('実績（使ったお金）', actual, 'actual'),
         hasBudget
-          ? h('p.mn-status' + (over ? '.over' : ''), over ? `⚠ 予算を ${yen(actual - budget)} オーバーしています` : `予算の残り ${yen(budget - actual)}`)
-          : h('button.mn-link', { onclick: () => ctx.navigate(`#/trip/${tripId}/plan`) }, '計画タブで予算を設定する ›'),
+          ? h('p.mn-status' + (over ? '.over' : ''), over ? [icon('warning', 15), `予算を ${yen(actual - budget)} オーバーしています`] : `予算の残り ${yen(budget - actual)}`)
+          : h('button.mn-link', { onclick: () => ctx.navigate(`#/trip/${tripId}/plan`) }, '計画タブで予算を設定する', icon('forward', 14)),
         byCat.length ? h('ul.mn-breakdown', byCat.map(({ c, sum }) => h(`li.mn-cat-${c.slug}`,
-          h('div.mn-bd-row', h('span', `${c.emoji} ${c.key}`), h('span.mn-num', yen(sum))),
+          h('div.mn-bd-row', h('span.mn-bd-name', catTile(c, true), c.key), h('span.mn-num', yen(sum))),
           h('div.mn-bd-bar', h('div', { style: { width: (actual ? (sum / actual) * 100 : 0) + '%' } })),
         ))) : null,
       );
@@ -261,7 +263,11 @@ export default {
             oninput: (e) => { draft.title = e.target.value; }, onkeydown: enterSubmit,
           }),
           h('div.mn-chips', { role: 'group', 'aria-label': 'カテゴリ' },
-            CATS.map((c) => chip(`${c.emoji} ${c.key}`, draft.category === c.key, () => { draft.category = c.key; paint(); }))),
+            CATS.map((c) => {
+              const b = chip([catTile(c, true), c.key], draft.category === c.key, () => { draft.category = c.key; paint(); });
+              b.classList.add('mn-cat-chip', `mn-cat-${c.slug}`);
+              return b;
+            })),
           ms.length >= 2 ? h('div.mn-field', h('span.field-label', '払った人'),
             h('div.mn-chips', { role: 'group', 'aria-label': '払った人' },
               ms.map((m) => chip([h('i.mn-dot'), m.name], draft.payerId === m.id, () => { draft.payerId = m.id; paint(); }, { '--mc': colorVar(m.color) })))) : null,
@@ -279,7 +285,7 @@ export default {
           h('div.mn-row',
             h('label.mn-field.mn-date', h('span.field-label', '日付'),
               h('input', { type: 'date', value: draft.date, onchange: (e) => { draft.date = e.target.value; } })),
-            full ? null : h('button.btn.primary.mn-save', { type: 'button', onclick: () => onSubmit?.() }, icon('check', 16), '記録する'),
+            full ? null : h('button.btn.primary.mn-save', { type: 'button', onclick: () => onSubmit?.() }, icon('plus', 16), '支出を追加'),
           ),
           full ? field('メモ', h('textarea', { rows: 2, value: draft.memo, placeholder: '任意', oninput: (e) => { draft.memo = e.target.value; } })) : null,
         );
@@ -318,6 +324,7 @@ export default {
     // ---------- クイック追加 ----------
     let quick = newDraft();
     let quickForm = null;
+    let quickMembersSig = members().map((m) => m.id).join(',');
     let saving = false; // 連打・Enter 連続での二重登録を防ぐ
     async function quickSave() {
       if (saving) return;
@@ -336,10 +343,12 @@ export default {
     function renderAdd() {
       // メンバー構成が変わったら割り勘先を全員に戻す
       const ids = members().map((m) => m.id);
+      const sig = ids.join(',');
+      if (sig !== quickMembersSig) { quick.split = new Set(ids); quickMembersSig = sig; }
       quick.split = new Set([...quick.split].filter((id) => ids.includes(id)));
       if (!quick.split.size || !ids.includes(quick.payerId)) { quick.split = new Set(ids); if (!ids.includes(quick.payerId)) quick.payerId = ids[0]; }
       quickForm = expenseForm(quick, { onSubmit: quickSave });
-      addEl.replaceChildren(h('div.mn-card-head', h('h3', '支出を記録')), quickForm.el);
+      addEl.replaceChildren(h('div.mn-card-head', h('h3', '支出を追加')), quickForm.el);
     }
 
     // ---------- 編集 ----------
@@ -395,8 +404,9 @@ export default {
 
     function renderList() {
       if (!expenses.length) {
-        listEl.replaceChildren(h('div.mn-empty', icon('wallet', 36), h('strong', 'まだ支出がありません'),
-          h('p.muted', '上のフォームに金額を入れて「記録する」を押すだけ。外貨やメンバーごとの立て替えもOK。')));
+        listEl.replaceChildren(h('div.mn-empty', icon('wallet', 36), h('strong', '最初の支出を記録しよう'),
+          h('p.muted', '金額を入れて「支出を追加」を押すだけ。外貨やメンバーごとの立て替えもOK。'),
+          h('button.btn.small', { onclick: () => { addEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); quickForm?.focus(); } }, icon('edit', 14), '金額を入力する')));
         return;
       }
       const groups = new Map();
@@ -424,8 +434,8 @@ export default {
       const partial = isGroup() && sw.length && sw.length < ms.length;
       const foreign = e.currency && e.currency !== 'JPY';
       return h(`li.mn-item.mn-cat-${c.slug}`,
-        h('button.mn-item-btn', { onclick: () => editExpense(e), 'aria-label': `${e.title} を編集` },
-          h('span.mn-item-emoji', { 'aria-hidden': 'true' }, c.emoji),
+        h('button.mn-item-btn', { onclick: () => editExpense(e), 'aria-label': `${c.key}「${e.title}」${yen(jpyOf(e))} を編集` },
+          catTile(c),
           h('span.mn-item-body',
             h('strong.mn-item-title', e.title),
             h('span.mn-item-meta',
@@ -475,23 +485,27 @@ export default {
       const res = settle(members(), expenses, currencies());
       settleEl.replaceChildren(
         h('div.mn-card-head', h('h3', '精算（割り勘）')),
+        h('h4.mn-sub', 'それぞれの立て替えと負担'),
         h('ul.mn-bal', res.balances.map((b) => {
           const m = memberOf(b.id);
           return h('li', { style: { '--mc': colorVar(m?.color) } },
             h('span.mn-bal-name', h('i.mn-dot'), m?.name),
             h('span.mn-bal-fig.muted', `立替 ${yen(b.paid)}・負担 ${yen(b.owed)}`),
-            h('strong.mn-num' + (b.net > 0 ? '.plus' : b.net < 0 ? '.minus' : ''), b.net > 0 ? `+${yen(b.net)}` : b.net < 0 ? `−${yen(-b.net)}` : '±0'),
+            h('span.mn-bal-net' + (b.net > 0 ? '.plus' : b.net < 0 ? '.minus' : ''),
+              h('small', b.net > 0 ? '受け取る' : b.net < 0 ? '払う' : '精算なし'),
+              h('strong.mn-num', b.net > 0 ? yen(b.net) : b.net < 0 ? yen(-b.net) : '±0')),
           );
         })),
+        h('h4.mn-sub', 'だれが・だれに・いくら払う？'),
         res.transfers.length
-          ? h('ul.mn-transfers', res.transfers.map((t) => h('li',
+          ? h('ul.mn-transfers', res.transfers.map((t) => h('li', { 'aria-label': `${nameOf(t.from)}が${nameOf(t.to)}に${yen(t.amount)}払う` },
             h('span.mn-tr-who', { style: { '--mc': colorVar(memberOf(t.from)?.color) } }, h('i.mn-dot'), nameOf(t.from)),
-            h('span.mn-tr-arrow', { 'aria-label': 'から' }, '→'),
+            h('span.mn-tr-arrow', { 'aria-hidden': 'true' }, icon('forward', 16)),
             h('span.mn-tr-who', { style: { '--mc': colorVar(memberOf(t.to)?.color) } }, h('i.mn-dot'), nameOf(t.to)),
             h('strong.mn-num.mn-tr-amt', yen(t.amount)),
           )))
-          : h('p.mn-status', res.total ? '🎉 精算は不要です（全員ぴったり）' : '支出を記録すると、だれがだれにいくら払えばよいか表示されます。'),
-        res.total ? h('button.btn.small', { onclick: () => copySettlement(res) }, '📋 精算結果をコピー') : null,
+          : h('p.mn-status' + (res.total ? '.mn-ok' : ''), res.total ? [icon('check', 16), '精算は不要です（全員ぴったり）'] : '支出を記録すると、だれがだれにいくら払えばよいか表示されます。'),
+        res.total ? h('button.btn.small.mn-tool', { onclick: () => copySettlement(res) }, icon('copy', 14), '精算結果をコピー') : null,
         h('p.hint', '各支出を円に換算して「だれの分？」の人数で等分します（端数の1円は支払った人が負担）。'),
       );
     }

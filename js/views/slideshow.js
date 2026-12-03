@@ -1,6 +1,8 @@
-// スライドショー: 作成（写真選択・並べ替え・設定）/ 保存一覧 / フルスクリーン再生
-import { db, mediaURL, onChange } from '../db.js';
-import { h, icon, toast, confirmDialog, empty, pickFiles, field, fmtDate, ymd, tripDays, fmtDuration, WEEK } from '../ui.js';
+// スライドショー: 作成・編集（写真選択・並べ替え・設定）/ フルスクリーン再生
+// ルート: #/trip/:id/slideshow/new（新規）, #/trip/:id/slideshow/:showId（編集）。
+// 一覧と再生の入口は「作品」タブ（works.js）。素の #/trip/:id/slideshow は作品タブへ転送する。
+import { db, mediaURL } from '../db.js';
+import { h, icon, toast, confirmDialog, pickFiles, field, fmtDate, ymd, tripDays, fmtDuration, WEEK } from '../ui.js';
 
 const DEFAULTS = {
   duration: 5, transition: 'fade', caption: true, date: true, titleCard: true,
@@ -50,8 +52,8 @@ export default {
     const { trip, tripId } = ctx;
     let media = [];
     let shows = [];
-    let mode = 'list';
     let disposed = false;
+    const worksHash = `#/trip/${tripId}/works`;
     let player = null;
     let editorCleanup = null;
 
@@ -66,90 +68,8 @@ export default {
       player = createPlayer({ trip, show, map: mediaMap(), onClose: () => { player = null; } });
     }
 
-    // ================= 一覧 =================
-    function renderList() {
-      mode = 'list';
-      editorCleanup?.(); editorCleanup = null;
-      const map = mediaMap();
-
-      if (!media.length) {
-        root.replaceChildren(
-          h('div.section-head', h('h2', 'スライドショー')),
-          empty('album', '写真がまだありません', 'アルバムに写真や動画を追加すると、思い出のスライドショーを作れます。',
-            h('button.btn.primary', { onclick: () => ctx.navigate(`#/trip/${tripId}/album`) }, icon('album'), 'アルバムへ')),
-        );
-        return;
-      }
-
-      const quickPlay = () => play({ title: trip.title, mediaIds: media.map((m) => m.id), settings: { ...DEFAULTS } });
-      const head = h('div.section-head',
-        h('h2', 'スライドショー'),
-        h('div.toolbar',
-          h('button.btn', { onclick: quickPlay }, icon('play'), 'すべて再生'),
-          h('button.btn.primary', { onclick: () => renderEditor() }, icon('plus'), '新規作成'),
-        ),
-      );
-
-      if (!shows.length) {
-        const cover = media.find((m) => m.id === trip.coverMediaId) || media.find((m) => m.type === 'image') || media[0];
-        root.replaceChildren(head, h('div.ss-intro',
-          h('div.ss-intro-art', { style: { backgroundImage: `url("${mediaURL(cover, 'thumb')}")` } }),
-          h('div.ss-intro-body',
-            h('h3', '旅の思い出を、映画のように。'),
-            h('p.muted', `${media.length}件の写真・動画から、BGM とトランジション付きのスライドショーを作れます。`),
-            h('div.toolbar',
-              h('button.btn.primary', { onclick: () => renderEditor() }, icon('plus'), 'スライドショーを作る'),
-              h('button.btn', { onclick: quickPlay }, icon('play'), 'すべての写真で再生'),
-            ),
-          ),
-        ));
-        return;
-      }
-
-      const cards = shows.map((show) => {
-        const s = { ...DEFAULTS, ...show.settings };
-        const items = (show.mediaIds || []).map((id) => map.get(id)).filter(Boolean);
-        const missing = (show.mediaIds || []).length - items.length;
-        const thumbs = items.slice(0, 4);
-        return h('article.ss-card',
-          h('div.ss-card-cover.n' + Math.max(1, thumbs.length), { onclick: () => play(show) },
-            thumbs.length ? thumbs.map((m) => h('div', { style: { backgroundImage: `url("${mediaURL(m, 'thumb')}")` } })) : h('div.ss-card-blank'),
-            h('span.ss-card-play', icon('play', 26)),
-            h('span.ss-card-len', fmtDuration(estimate(items, s))),
-          ),
-          h('div.ss-card-body',
-            h('h3', show.title || '無題のスライドショー'),
-            h('p.muted.ss-card-meta', `${items.length}件 · ${fmtDate(show.createdAt)} 作成`),
-            h('div.ss-card-chips',
-              h('span.chip', TRANS_LABEL[s.transition] || 'フェード'),
-              h('span.chip', `${s.duration}秒/枚`),
-              s.bgmBlob ? h('span.chip.accent', icon('music', 12), 'BGM') : null,
-              s.loop ? h('span.chip', 'ループ') : null,
-              s.shuffle ? h('span.chip', 'シャッフル') : null,
-              missing > 0 ? h('span.chip', `${missing}件は削除済み`) : null,
-            ),
-            h('div.ss-card-actions',
-              h('button.btn.primary.small', { onclick: () => play(show), disabled: !items.length }, icon('play', 14), '再生'),
-              h('button.btn.small', { onclick: () => renderEditor(show) }, icon('edit', 14), '編集'),
-              h('button.icon-btn.ss-del', {
-                'aria-label': '削除', title: '削除',
-                onclick: async () => {
-                  if (!(await confirmDialog(`「${show.title || '無題'}」を削除しますか？（写真は削除されません）`))) return;
-                  await db.delete('shows', show.id);
-                  toast('削除しました');
-                  await load(); if (!disposed && mode === 'list') renderList();
-                },
-              }, icon('trash', 16)),
-            ),
-          ),
-        );
-      });
-      root.replaceChildren(head, h('div.ss-grid', cards));
-    }
-
     // ================= 作成 / 編集 =================
     function renderEditor(show) {
-      mode = 'edit';
       editorCleanup?.(); editorCleanup = null;
       const map = mediaMap();
       const state = {
@@ -266,7 +186,7 @@ export default {
               move(from, to);
             },
           },
-          h('span.ss-grip', { 'aria-hidden': 'true' }, '⋮⋮'),
+          h('span.ss-grip', { 'aria-hidden': 'true' }, icon('menu', 14)),
           h('span.ss-idx', String(i + 1)),
           h('img', { src: mediaURL(m, 'thumb'), alt: '', draggable: false }),
           h('div.ss-row-text',
@@ -393,8 +313,8 @@ export default {
 
       // ---- 保存・戻る ----
       const back = async () => {
-        if (isDirty() && !(await confirmDialog('変更を保存せずに一覧へ戻りますか？', { okLabel: '破棄して戻る' }))) return;
-        renderList();
+        if (isDirty() && !(await confirmDialog('変更を保存せずに作品へ戻りますか？', { okLabel: '破棄して戻る' }))) return;
+        ctx.navigate(worksHash);
       };
       const preview = () => {
         if (!state.mediaIds.length) { toast('写真を選んでください'); return; }
@@ -414,14 +334,13 @@ export default {
           console.error(e); toast('保存に失敗しました'); return;
         }
         toast('保存しました');
-        await load();
-        if (!disposed) renderList();
+        if (!disposed) location.replace(worksHash); // 戻るで編集画面に戻らないように
       };
 
       buildPicker();
       root.replaceChildren(
         h('div.section-head.ss-edit-head',
-          h('button.btn.small', { onclick: back }, icon('back', 14), '一覧'),
+          h('button.btn.small.ss-back', { onclick: back }, icon('back', 14), '作品'),
           h('h2', show ? 'スライドショーを編集' : '新しいスライドショー'),
           h('div.toolbar',
             h('button.btn', { onclick: preview }, icon('play', 16), 'プレビュー'),
@@ -452,7 +371,7 @@ export default {
                   onclick: () => setSelection([...selected()].sort(byTaken).map((m) => m.id)),
                   title: '撮影日時の順に並べ替え',
                 }, '撮影順に並べる')),
-              h('p.hint.ss-order-hint', 'ドラッグ、または ↑↓ ボタンで並べ替えできます。'),
+              h('p.hint.ss-order-hint', 'ドラッグ、または上下ボタンで並べ替えできます。'),
               orderList,
             ),
             h('section.card.ss-settings',
@@ -480,17 +399,16 @@ export default {
     }
 
     await load();
-    if (ctx.sub === 'new' && media.length) renderEditor(); else renderList();
-
-    const off = onChange(async (store) => {
-      if (disposed || mode !== 'list' || (store !== 'media' && store !== 'shows')) return;
-      await load();
-      if (!disposed && mode === 'list') renderList();
-    });
+    const target = ctx.sub && ctx.sub !== 'new' ? shows.find((x) => x.id === ctx.sub) : null;
+    if (!ctx.sub || !media.length || (ctx.sub !== 'new' && !target)) {
+      if (ctx.sub && ctx.sub !== 'new' && media.length) toast('スライドショーが見つかりません');
+      location.replace(worksHash);
+      return () => {};
+    }
+    renderEditor(target || undefined);
 
     return () => {
       disposed = true;
-      off();
       editorCleanup?.();
       player?.destroy();
       player = null;
@@ -501,6 +419,15 @@ export default {
 // =====================================================================
 // プレイヤー
 // =====================================================================
+/**
+ * 保存済みスライドショーを全画面で再生（作品タブから使う）。
+ * 全画面化はユーザー操作の中で呼ぶ必要があるので、素材は呼び出し側で読み込んで渡す。
+ * 戻り値: { destroy, close } | null
+ */
+export function playShow({ trip, show, media, onClose }) {
+  return createPlayer({ trip, show, map: new Map(media.map((m) => [m.id, m])), onClose });
+}
+
 function createPlayer({ trip, show, map, onClose }) {
   const s = { ...DEFAULTS, ...(show.settings || {}) };
   let list = (show.mediaIds || []).map((id) => map.get(id))

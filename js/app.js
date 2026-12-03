@@ -3,7 +3,7 @@ import { db, mediaURL } from './db.js';
 import { createSampleTrip } from './sample.js';
 import { exportTrips, readBackup, restoreBackup, saveFile, backupName } from './backup.js';
 import renderAbout from './about.js';
-import { registerSW, isPreviewBuild } from './pwa.js';
+import { registerSW, isPreviewBuild, isStandalone } from './pwa.js';
 import { initNative, isNative } from './native.js';
 import { h, icon, modal, field, formData, confirmDialog, toast, empty, fmtDate, tripDays, ymd, pickFiles } from './ui.js';
 
@@ -11,6 +11,7 @@ import planner from './views/planner.js';
 import money, { totalJPY } from './views/money.js';
 import journal from './views/journal.js';
 import album from './views/album.js';
+import works from './views/works.js';
 import slideshow from './views/slideshow.js';
 import vlog from './views/vlog.js';
 
@@ -23,7 +24,15 @@ import vlog from './views/vlog.js';
  * ctx = { trip, tripId, sub, navigate(hash), refreshTrip() }
  *   sub: URL の 4 番目のセグメント (#/trip/:id/:tab/:sub)。ビュー内サブ画面に利用可
  */
-const VIEWS = [planner, money, journal, album, slideshow, vlog];
+const VIEWS = [planner, money, journal, album, works, slideshow, vlog];
+/** 下のメニュー（5つ）。作品はスライドショー・Vlog の画面でも選択状態にする */
+const NAV = [
+  { id: 'plan', title: '計画', icon: 'plan' },
+  { id: 'money', title: 'お金', icon: 'wallet' },
+  { id: 'journal', title: '記録', icon: 'journal' },
+  { id: 'album', title: 'アルバム', icon: 'album' },
+  { id: 'works', title: '作品', icon: 'works', also: ['slideshow', 'vlog'] },
+];
 
 const app = document.getElementById('app');
 let cleanup = null;
@@ -99,6 +108,7 @@ async function renderHome() {
     );
   }));
 
+  if (trips.length) ensurePersist();
   app.append(header, h('main.page', await heroFor(trips, phase, daysUntil),
     trips.length ? grid : empty('map', 'まだ旅がありません', '最初の旅を作って、計画を立てましょう。',
       h('div.toolbar', { style: { justifyContent: 'center' } },
@@ -110,8 +120,9 @@ async function renderHome() {
 /** ホームの見出し: 旅行中 → 「いまは〜の途中」、次の旅あり → カウントダウン＋数字タイル、それ以外 → キャッチコピー */
 async function heroFor(trips, phase, daysUntil) {
   const card = await welcomeBackCard(trips, phase, daysUntil);
+  const safety = await safetyCards(trips, phase, daysUntil); // データを守る注意（おかえりカードの下）
   const hero = await heroMain(trips, phase, daysUntil);
-  return card ? h('div', card, hero) : hero;
+  return h('div', card, safety, hero);
 }
 
 /** 旅が終わって30日以内、まだ思い出ムービー（auto）を作っていなければ「おかえり」カードを出す */
@@ -134,7 +145,7 @@ async function heroMain(trips, phase, daysUntil) {
   const next = trips.filter((t) => phase(t) === 'upcoming').sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
   const focus = ongoing || next;
   if (!focus) {
-    return h('div.hero', h('h1', '旅のすべてを、ひとつに。'), h('p.muted', '計画 → 旅の記録 → アルバム → スライドショー → Vlog'));
+    return h('div.hero', h('h1', '旅のすべてを、ひとつに。'), h('p.muted', '計画 → お金 → 旅の記録 → アルバム → 思い出ムービー'));
   }
   const [plans, media, expenses] = await Promise.all([db.byTrip('plans', focus.id), db.byTrip('media', focus.id), db.byTrip('expenses', focus.id)]);
   // 予算タイル: 実際の支出があればそれを、まだなければ計画の費用を使う
@@ -145,6 +156,14 @@ async function heroMain(trips, phase, daysUntil) {
   const title = ongoing
     ? h('h1', 'いまは旅の途中！')
     : h('h1', 'つぎの旅まで', h('span.count', String(daysUntil(focus.startDate))), '日！');
+  const todays = ongoing ? plans.filter((p) => p.date === ymd()).sort((a, b) => (a.time || '99').localeCompare(b.time || '99')) : [];
+  const shiori = ongoing ? h('a.today-card', { href: `#/trip/${focus.id}/plan` },
+    h('div.today-head', icon('plan', 18), h('strong', '今日のしおり'), h('span.muted', fmtDate(ymd()))),
+    todays.length
+      ? h('ul.today-list', todays.slice(0, 4).map((p) => h('li' + (p.done ? '.done' : ''), h('span.today-time', p.time || '—'), h('span', p.title))),
+        todays.length > 4 ? h('li.muted', `ほか ${todays.length - 4} 件`) : null)
+      : h('p.muted', '今日の予定はまだありません。計画に追加しましょう。'),
+  ) : null;
   return h('div.hero',
     title,
     h('p.muted', ongoing ? `${focus.title}（${tripDays(focus).indexOf(ymd()) + 1}日目）` : `${focus.title} · ${fmtDate(focus.startDate)} 出発`),
@@ -153,6 +172,7 @@ async function heroMain(trips, phase, daysUntil) {
       h('div.stat.sky', '写真', h('b', String(media.length))),
       h('div.stat.sun', '予算', h('b', budget ? `${Math.round((spent / budget) * 100)}%` : '—')),
     ),
+    shiori,
   );
 }
 
@@ -177,6 +197,8 @@ export async function backupTrips(trip) {
   toast('バックアップを作成しています…');
   const blob = await exportTrips(trip ? [trip.id] : null);
   saveFile(blob, backupName(trip ? trip.title : 'all'));
+  const now = new Date().toISOString();
+  for (const t of trips) await db.put('trips', { ...t, backedUpAt: now });
   toast(`${trips.length}件の旅を書き出しました（${(blob.size / 1048576).toFixed(1)} MB）`);
 }
 
@@ -208,18 +230,24 @@ async function restoreFromFile() {
   });
 }
 
-/** 旅行の作成/編集モーダル */
+/** 旅行の作成/編集モーダル。新規は「行き先と日付だけ」で作れる（タイトル・予算・メモは「詳しく」に畳む） */
 export function editTrip(trip) {
   const t = trip || {};
+  const titleInput = h('input', { name: 'title', value: t.title || '', placeholder: '例: 京都 紅葉旅' });
+  const destInput = h('input', { name: 'destination', value: t.destination || '', placeholder: '例: 京都' });
+  if (!trip) destInput.addEventListener('input', () => { titleInput.placeholder = destInput.value.trim() ? `${destInput.value.trim()}の旅` : '例: 京都 紅葉旅'; });
+  const details = [
+    field('タイトル', titleInput, trip ? null : '空欄なら「行き先の旅」になります'),
+    field('予算（円）', h('input', { type: 'number', name: 'budget', value: t.budget ?? '', min: 0, step: 1000 })),
+    field('メモ', h('textarea', { name: 'notes', rows: 3, value: t.notes || '' })),
+  ];
   const form = h('div.form',
-    field('タイトル', h('input', { name: 'title', value: t.title || '', placeholder: '例: 京都 紅葉旅' })),
-    field('行き先', h('input', { name: 'destination', value: t.destination || '', placeholder: '例: 京都' })),
+    field('行き先', destInput),
     h('div.row',
       field('出発日', h('input', { type: 'date', name: 'startDate', value: t.startDate || '' })),
       field('帰着日', h('input', { type: 'date', name: 'endDate', value: t.endDate || '' })),
     ),
-    field('予算（円）', h('input', { type: 'number', name: 'budget', value: t.budget ?? '', min: 0, step: 1000 })),
-    field('メモ', h('textarea', { name: 'notes', rows: 3, value: t.notes || '' })),
+    trip ? details : h('details.trip-more', h('summary', 'タイトル・予算・メモ（あとからでもOK）'), h('div.form', details)),
     trip ? h('button.btn.small', { type: 'button', style: { alignSelf: 'flex-start' }, onclick: () => backupTrips(trip) },
       icon('download', 14), 'この旅をバックアップ') : null,
   );
@@ -231,16 +259,92 @@ export function editTrip(trip) {
     },
   });
   actions.push({ label: 'キャンセル' }, {
-    label: trip ? '保存' : '作成', primary: true, onClick: async () => {
+    label: trip ? '保存' : '旅をつくる', primary: true, onClick: async () => {
       const d = formData(form);
-      if (!d.title.trim()) { toast('タイトルを入力してください'); return false; }
+      const title = d.title.trim() || (d.destination.trim() ? `${d.destination.trim()}の旅` : '');
+      if (!title) { toast('行き先を入力してください'); return false; }
       if (d.endDate && d.startDate && d.endDate < d.startDate) { toast('帰着日は出発日以降にしてください'); return false; }
-      const saved = await db.put('trips', { ...t, ...d, title: d.title.trim(), createdAt: t.createdAt || new Date().toISOString() });
-      if (trip) route(); else navigate(`#/trip/${saved.id}/plan`);
+      if (d.startDate && !d.endDate) d.endDate = d.startDate;
+      const saved = await db.put('trips', { ...t, ...d, title, destination: d.destination.trim(), createdAt: t.createdAt || new Date().toISOString() });
+      if (trip) route(); else { navigate(`#/trip/${saved.id}/plan`); toast('旅をつくりました。まずは予定を入れてみましょう'); }
     },
   });
   modal({ title: trip ? '旅の設定' : '新しい旅', content: form, actions });
 }
+
+// ---------------- データを守る ----------------
+const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const snoozed = (key) => { try { return Number(localStorage.getItem(key) || 0) > Date.now(); } catch { return false; } };
+const snooze = (key, days) => { try { localStorage.setItem(key, String(Date.now() + days * 864e5)); } catch { /* noop */ } };
+
+/** データの保護をブラウザに申請（1 回の起動で 1 度だけ） */
+let persistAsked = false;
+function ensurePersist() {
+  if (persistAsked || isNative() || isPreviewBuild()) return;
+  persistAsked = true;
+  navigator.storage?.persisted?.().then((p) => { if (!p) return navigator.storage.persist(); }).catch(() => {});
+}
+
+/** ホーム上部の注意カード: iPhone の Safari 案内 / 容量不足 / 旅のあとのバックアップ */
+async function safetyCards(trips, phase, daysUntil) {
+  if (!trips.length || isPreviewBuild()) return null;
+  const cards = [];
+  const notice = (tone, ic, title, text, buttons) => h('div.notice-card' + (tone ? '.' + tone : ''),
+    h('span.notice-icon', icon(ic, 22)),
+    h('div.notice-text', h('strong', title), h('span', text), h('div.notice-actions', buttons)));
+
+  // 1) iPhone の Safari（ホーム画面に未追加）は 7 日間使わないとデータが消えることがある
+  if (!isNative() && isIOS() && !isStandalone() && !snoozed('tm-ios-guide')) {
+    const card = notice('warn', 'warning', 'ホーム画面に追加してください',
+      'iPhone の Safari では、ホーム画面に追加していないと、7日間開かなかったときに写真や記録が消えることがあります。', [
+        h('button.btn.primary.small', { onclick: showIOSGuide }, '追加のしかた'),
+        h('button.btn.small', { onclick: () => { snooze('tm-ios-guide', 3); card.remove(); } }, 'あとで'),
+      ]);
+    cards.push(card);
+  }
+
+  // 2) 保存容量がいっぱいに近い
+  try {
+    const est = await navigator.storage?.estimate?.();
+    if (est?.quota && est.usage / est.quota >= 0.8) {
+      cards.push(notice('warn', 'warning', '保存容量が残りわずかです',
+        `使用中 ${mb(est.usage)} / 上限の目安 ${mb(est.quota)}。バックアップしてから、古い旅の動画を整理しましょう。`,
+        [h('button.btn.primary.small', { onclick: () => backupTrips() }, icon('download', 14), 'すべてバックアップ')]));
+    }
+  } catch { /* 非対応 */ }
+
+  // 3) 旅が終わったのにまだバックアップしていない（写真がある旅だけ）
+  const media = await db.getAll('media');
+  const need = trips.filter((t) => phase(t) === 'past' && !t.backedUpAt && -daysUntil(t.endDate || t.startDate) <= 60
+    && media.some((m) => m.tripId === t.id) && !snoozed('tm-bk-' + t.id));
+  for (const t of need.slice(0, 1)) {
+    const card = notice('', 'shield', `「${t.title}」をバックアップしましょう`,
+      '写真や記録は、この端末の中にだけ保存されています。ファイルに保存しておくと安心です。', [
+        h('button.btn.primary.small', { onclick: async () => { await backupTrips(t); card.remove(); } }, icon('download', 14), 'バックアップ'),
+        h('button.btn.small', { onclick: () => { snooze('tm-bk-' + t.id, 7); card.remove(); } }, 'あとで'),
+      ]);
+    cards.push(card);
+  }
+  return cards.length ? h('div.notice-stack', cards) : null;
+}
+
+function showIOSGuide() {
+  modal({
+    title: 'ホーム画面に追加する',
+    content: h('div.form',
+      h('ol.about-steps',
+        h('li', 'Safari の下にある ', h('strong', '共有ボタン'), '（四角から矢印が出ているマーク）を押します。'),
+        h('li', 'メニューを下にスクロールして ', h('strong', '「ホーム画面に追加」'), ' を選びます。'),
+        h('li', '右上の ', h('strong', '「追加」'), ' を押します。'),
+        h('li', 'ホーム画面にできた TravelMemory のアイコンから開きます。'),
+      ),
+      h('p', h('strong', 'すでに旅を作っている場合'), '：ホーム画面のアプリと Safari ではデータが別々です。先にこの画面で「すべてバックアップ」してから、ホーム画面のアプリで「バックアップから復元」してください。'),
+      h('p.hint', 'ホーム画面から開いたアプリでは、データが自動で消えることはありません。'),
+    ),
+    actions: [{ label: 'すべてバックアップ', onClick: () => { backupTrips(); } }, { label: 'わかった', primary: true }],
+  });
+}
+const mb = (b) => (b == null ? '不明' : b > 1073741824 ? `${(b / 1073741824).toFixed(1)} GB` : `${(b / 1048576).toFixed(0)} MB`);
 
 // ---------------- 旅行シェル ----------------
 async function renderTrip(tripId, tab, sub) {
@@ -257,8 +361,11 @@ async function renderTrip(tripId, tab, sub) {
     ),
     h('button.icon-btn', { onclick: () => editTrip(trip), 'aria-label': '旅の設定' }, icon('edit')),
   );
-  const tabs = h('nav.tabs', VIEWS.map((v) =>
-    h('a.tab' + (v === view ? '.active' : ''), { href: `#/trip/${tripId}/${v.id}` }, icon(v.icon), h('span', v.title))));
+  const tabs = h('nav.tabs', { 'aria-label': '旅のメニュー' }, NAV.map((n) => {
+    const active = n.id === view.id || n.also?.includes(view.id);
+    return h('a.tab' + (active ? '.active' : ''), { href: `#/trip/${tripId}/${n.id}`, 'aria-current': active ? 'page' : null },
+      h('span.tab-ic', icon(n.icon, 22)), h('span.tab-label', n.title));
+  }));
 
   const root = h('main.page.view-' + view.id);
   app.append(header, tabs, root);

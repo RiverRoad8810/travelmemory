@@ -1,18 +1,20 @@
 // 旅行計画ビュー: 日程表 / 予算 / 持ち物リスト
 import { db } from '../db.js';
-import { h, icon, modal, field, formData, confirmDialog, toast, fmtDate, tripDays, ymd, yen } from '../ui.js';
+import { h, icon, modal, field, formData, confirmDialog, toast, empty, fmtDate, tripDays, ymd, yen } from '../ui.js';
 import { totalJPY } from './money.js';
 
 /** カテゴリ定義（slug は CSS 変数 --pl-cat-<slug> に対応） */
 const CATS = [
-  { key: '観光', slug: 'sight', emoji: '📸' },
-  { key: '食事', slug: 'food', emoji: '🍽️' },
-  { key: '移動', slug: 'move', emoji: '🚃' },
-  { key: '宿泊', slug: 'stay', emoji: '🏨' },
-  { key: '買い物', slug: 'shop', emoji: '🛍️' },
-  { key: 'その他', slug: 'other', emoji: '📌' },
+  { key: '観光', slug: 'sight', icon: 'camera' },
+  { key: '食事', slug: 'food', icon: 'food' },
+  { key: '移動', slug: 'move', icon: 'train' },
+  { key: '宿泊', slug: 'stay', icon: 'bed' },
+  { key: '買い物', slug: 'shop', icon: 'bag' },
+  { key: 'その他', slug: 'other', icon: 'tag' },
 ];
 const catOf = (name) => CATS.find((c) => c.key === name) || CATS[CATS.length - 1];
+/** カテゴリ色のタイルに SVG アイコンを載せたもの（.pl-cat-<slug> で --cat を設定） */
+const catTile = (c, cls = '') => h(`span.pl-tile.pl-cat-${c.slug}${cls}`, { 'aria-hidden': 'true' }, icon(c.icon, cls ? 15 : 18));
 
 const PACK_TEMPLATE = [
   'パスポート/身分証', '財布', '現金', 'クレジットカード', 'スマホ', 'スマホ充電器', 'モバイルバッテリー',
@@ -61,11 +63,14 @@ export default {
     });
     const packFoot = h('div.pl-pack-foot');
 
+    // 画面の主役ボタン（予定がまだ無いときは空状態のボタンだけを出す）
+    const addBtn = h('button.btn.primary', { onclick: () => editItem(null, defaultDate()) }, icon('plus'), '予定を追加');
+
     root.append(h('div.pl-layout',
       h('div.pl-main',
         h('div.section-head',
           h('div.pl-head-title', h('h2', '日程表'), itinSummary),
-          h('button.btn.primary', { onclick: () => editItem(null, defaultDate()) }, icon('plus'), '予定を追加'),
+          addBtn,
         ),
         itinEl,
       ),
@@ -75,7 +80,7 @@ export default {
           h('div.pl-card-head', h('h3', '持ち物リスト'), packCount),
           packBar,
           h('div.pl-pack-add', packInput,
-            h('button.btn.primary.pl-add-btn', { onclick: () => addPack(), 'aria-label': '追加' }, icon('plus'))),
+            h('button.btn.pl-add-btn', { onclick: () => addPack(), 'aria-label': '持ち物を追加', title: '追加' }, icon('plus'))),
           packList,
           packFoot,
         ),
@@ -100,6 +105,13 @@ export default {
     function renderItinerary() {
       const done = plans.filter((p) => p.done).length;
       itinSummary.textContent = plans.length ? `${plans.length}件・完了 ${done}` : '';
+      addBtn.hidden = !plans.length;
+      if (!plans.length) {
+        itinEl.replaceChildren(h('div.pl-empty',
+          empty('plan', '最初の予定を追加しよう', '行きたい場所や予約の時間を入れておくと、日ごとの日程表になります。',
+            h('button.btn.primary', { onclick: () => editItem(null, defaultDate()) }, icon('plus'), '最初の予定を追加'))));
+        return;
+      }
       itinEl.replaceChildren(...buckets().map(renderDay));
     }
 
@@ -113,43 +125,39 @@ export default {
             b.sub ? h('span.muted', b.sub) : null,
             isToday ? h('span.chip.accent', '今日') : null,
           ),
-          h('div.pl-day-tools',
-            subtotal ? h('span.pl-day-cost', yen(subtotal)) : null,
-            h('button.icon-btn', { onclick: () => editItem(null, b.date), 'aria-label': `${b.label}に予定を追加`, title: '予定を追加' }, icon('plus')),
-          ),
+          subtotal ? h('span.pl-day-cost', yen(subtotal)) : null,
         ),
         b.items.length
-          ? h('ul.pl-items', b.items.map((p, i) => renderItem(p, i, b.items)))
-          : h('button.pl-day-empty', { onclick: () => editItem(null, b.date) }, icon('plus', 16), '予定を追加'),
+          ? h('ul.pl-items', b.items.map(renderItem))
+          : h('button.pl-day-empty', { onclick: () => editItem(null, b.date) }, icon('plus', 16), 'この日の予定を追加'),
       );
     }
 
-    function renderItem(p, idx, siblings) {
+    function renderItem(p) {
       const c = catOf(p.category);
-      return h(`li.pl-item.cat-${c.slug}` + (p.done ? '.done' : ''),
+      const open = () => editItem(p);
+      const hasCost = p.cost != null && p.cost !== '';
+      return h(`li.pl-item.pl-cat-${c.slug}` + (p.done ? '.done' : ''),
+        // 行のどこをタップしても編集（チェック・地図リンクは除く）
+        { onclick: (e) => { if (!e.target.closest('a, .pl-check')) open(); } },
         h('label.pl-check', { title: '完了' },
           h('input', {
             type: 'checkbox', checked: !!p.done, 'aria-label': `${p.title} を完了にする`,
             onchange: (e) => toggleDone(p, e.target.checked),
           })),
-        h('div.pl-time', p.time || '--:--'),
-        h('div.pl-body', { onclick: (e) => { if (!e.target.closest('a')) editItem(p); } },
-          h('div.pl-title-row',
-            h('span.pl-cat', c.emoji + ' ' + c.key),
-            h('strong.pl-title', p.title),
-          ),
-          (p.place || p.cost != null && p.cost !== '') ? h('div.pl-meta',
+        h('div.pl-time' + (p.time ? '' : '.none'), p.time || '--:--'),
+        h('span.pl-tile-wrap', { title: c.key }, catTile(c)),
+        h('div.pl-body', {
+          role: 'button', tabIndex: 0, 'aria-label': `${c.key}「${p.title}」を編集`,
+          onkeydown: (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); open(); } },
+        },
+          h('strong.pl-title', p.title),
+          (p.place || hasCost) ? h('div.pl-meta',
             p.place ? h('span.pl-place', icon('map', 14), h('span', p.place)) : null,
             p.place ? h('a.pl-maplink', { href: mapURL(p.place), target: '_blank', rel: 'noopener noreferrer' }, '地図で見る') : null,
-            p.cost != null && p.cost !== '' ? h('span.pl-cost', yen(p.cost)) : null,
+            hasCost ? h('span.pl-cost', yen(p.cost)) : null,
           ) : null,
           p.memo ? h('p.pl-memo', p.memo) : null,
-        ),
-        h('div.pl-actions',
-          h('button.icon-btn', { onclick: () => move(siblings, idx, -1), disabled: idx === 0, 'aria-label': '上へ', title: '上へ' }, icon('up', 16)),
-          h('button.icon-btn', { onclick: () => move(siblings, idx, 1), disabled: idx === siblings.length - 1, 'aria-label': '下へ', title: '下へ' }, icon('down', 16)),
-          h('button.icon-btn', { onclick: () => editItem(p), 'aria-label': '編集', title: '編集' }, icon('edit', 16)),
-          h('button.icon-btn.pl-del', { onclick: () => removeItem(p), 'aria-label': '削除', title: '削除' }, icon('trash', 16)),
         ),
       );
     }
@@ -175,18 +183,14 @@ export default {
       rerenderPlans();
     }
 
+    /** 同じ日・同じ時刻（時刻なし同士を含む）の予定の中で 1 つ上下に動かす */
     async function move(siblings, idx, dir) {
       const j = idx + dir;
-      if (j < 0 || j >= siblings.length) return;
+      if (idx < 0 || j < 0 || j >= siblings.length) return;
       siblings.forEach((it, i) => { it.order = i; });
-      const a = siblings[idx], b = siblings[j];
-      [a.order, b.order] = [b.order, a.order];
-      // 時刻順で並ぶため、時刻が異なる場合は時刻も入れ替えて位置を交換する
-      const timeSwapped = (a.time || '') !== (b.time || '');
-      if (timeSwapped) [a.time, b.time] = [b.time || '', a.time || ''];
+      [siblings[idx].order, siblings[j].order] = [j, idx];
       await Promise.all(siblings.map((it) => db.put('plans', it)));
       rerenderPlans();
-      if (timeSwapped) toast('時刻も入れ替えました');
     }
 
     async function removeItem(p) {
@@ -200,8 +204,38 @@ export default {
 
     function editItem(item, presetDate = '') {
       const it = item || {};
-      const catSel = h('select', { name: 'category' }, CATS.map((c) => h('option', { value: c.key }, `${c.emoji} ${c.key}`)));
-      catSel.value = catOf(it.category || '観光').key;
+      // カテゴリ: アイコン + ラベルのチップ（値は hidden input に入れて formData で読む）
+      const catInput = h('input', { type: 'hidden', name: 'category', value: catOf(it.category || '観光').key });
+      const catChips = CATS.map((c) => h(`button.pl-cat-chip.pl-cat-${c.slug}`, {
+        type: 'button', role: 'radio', dataset: { key: c.key },
+        onclick: () => { catInput.value = c.key; syncCats(); },
+      }, catTile(c, '.sm'), c.key));
+      const syncCats = () => catChips.forEach((b) => {
+        const on = b.dataset.key === catInput.value;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-checked', on ? 'true' : 'false');
+      });
+      syncCats();
+
+      // 並び順: 時刻順に並ぶので、同じ時刻（または時刻なし）の予定が複数あるときだけ上下に動かせる
+      let orderCtl = null;
+      if (item) {
+        const group = () => plans.filter((x) => (x.date || '') === (it.date || '') && (x.time || '') === (it.time || '')).sort(sortItems);
+        if (group().length > 1) {
+          const upB = h('button.btn.small', { type: 'button', onclick: () => step(-1) }, icon('up', 14), '上へ');
+          const downB = h('button.btn.small', { type: 'button', onclick: () => step(1) }, icon('down', 14), '下へ');
+          const sync = () => {
+            const g = group(); const i = g.findIndex((x) => x.id === item.id);
+            upB.disabled = i <= 0; downB.disabled = i < 0 || i >= g.length - 1;
+          };
+          const step = async (dir) => { const g = group(); await move(g, g.findIndex((x) => x.id === item.id), dir); sync(); };
+          sync();
+          orderCtl = h('div.field.pl-order',
+            h('span.field-label', '並び順'),
+            h('div.pl-order-btns', upB, downB),
+            h('small.hint', it.time ? `同じ時刻（${it.time}）の予定の中で並べ替えます` : '時刻のない予定の中で並べ替えます'));
+        }
+      }
 
       let dateCtl = null;
       const curDate = item ? (it.date || '') : (presetDate || '');
@@ -221,11 +255,11 @@ export default {
         ),
         field('場所', h('input', { type: 'text', name: 'place', value: it.place || '', placeholder: '例: 清水寺' }),
           '入力すると「地図で見る」リンクが表示されます'),
-        h('div.row',
-          field('カテゴリ', catSel),
-          field('費用（円）', h('input', { type: 'number', name: 'cost', value: it.cost ?? '', min: 0, step: 100, inputMode: 'numeric', placeholder: '0' })),
-        ),
+        h('div.field', h('span.field-label', 'カテゴリ'),
+          h('div.pl-cat-chips', { role: 'radiogroup', 'aria-label': 'カテゴリ' }, catChips), catInput),
+        field('費用（円）', h('input', { type: 'number', name: 'cost', value: it.cost ?? '', min: 0, step: 100, inputMode: 'numeric', placeholder: '0' })),
         field('メモ', h('textarea', { name: 'memo', rows: 3, value: it.memo || '', placeholder: '予約番号・持ち物・注意点など' })),
+        orderCtl,
       );
 
       const save = async () => {
@@ -275,7 +309,7 @@ export default {
       budgetEl.replaceChildren(
         h('div.pl-card-head',
           h('h3', '予算'),
-          h('button.icon-btn', { onclick: editBudget, 'aria-label': '予算を設定', title: '予算を設定' }, icon('edit', 16)),
+          hasBudget ? h('button.icon-btn.pl-icon-btn', { onclick: editBudget, 'aria-label': '予算を変更', title: '予算を変更' }, icon('edit', 16)) : null,
         ),
         h('div.pl-budget-figures',
           h('div', h('small.muted', '予定の合計'), h('strong.pl-big', yen(total))),
@@ -288,12 +322,12 @@ export default {
           h('div.pl-bar-fill', { style: { width: Math.min(100, pct) + '%' } })) : null,
         hasBudget
           ? h('p.pl-budget-status' + (over ? '.over' : ''),
-            over ? `⚠ 予算を ${yen(total - budget)} オーバーしています（${pct}%）` : `残り ${yen(budget - total)}（${pct}% 使用予定）`)
+            over ? [icon('warning', 15), `予算を ${yen(total - budget)} オーバーしています（${pct}%）`] : `残り ${yen(budget - total)}（${pct}% 使用予定）`)
           : h('button.btn.small', { onclick: editBudget }, icon('plus', 14), '予算を設定'),
         doneCost ? h('p.pl-done-cost.muted', `完了済みの支出: ${yen(doneCost)}`) : null,
         byCat.length
-          ? h('ul.pl-breakdown', byCat.map(({ c, sum }) => h(`li.cat-${c.slug}`,
-            h('div.pl-bd-row', h('span', `${c.emoji} ${c.key}`), h('span.pl-bd-sum', yen(sum))),
+          ? h('ul.pl-breakdown', byCat.map(({ c, sum }) => h(`li.pl-cat-${c.slug}`,
+            h('div.pl-bd-row', h('span.pl-bd-name', catTile(c, '.sm'), c.key), h('span.pl-bd-sum', yen(sum))),
             h('div.pl-bd-bar', h('div', { style: { width: (total ? (sum / total) * 100 : 0) + '%' } })),
           )))
           : h('p.muted.pl-note', '予定に費用を入力すると、カテゴリ別の内訳が表示されます。'),
@@ -339,13 +373,16 @@ export default {
           h('label',
             h('input', { type: 'checkbox', checked: !!p.checked, onchange: (e) => togglePack(p, e.target.checked) }),
             h('span', p.text)),
-          h('button.icon-btn.pl-del', { onclick: () => removePack(p), 'aria-label': `${p.text} を削除`, title: '削除' }, icon('close', 14)),
+          h('button.icon-btn.pl-del', { onclick: () => removePack(p), 'aria-label': `${p.text} を削除`, title: '削除' }, icon('close', 16)),
         ))
-        : [h('li.pl-pack-empty.muted', 'まだ持ち物がありません。テンプレートから追加できます。')]));
+        : [h('li.pl-pack-empty',
+          h('p.muted', '持ち物リストはまだ空です。定番の持ち物をまとめて入れてから、いらないものを消すのがかんたん。'),
+          h('button.btn.small', { onclick: addTemplate }, icon('plus', 14), '定番の持ち物を追加'))]));
 
+      packFoot.hidden = !total;
       packFoot.replaceChildren(
-        h('button.btn.small', { onclick: addTemplate }, icon('plus', 14), 'テンプレート追加'),
-        checked ? h('button.btn.small.danger', { onclick: clearChecked }, 'チェック済みを削除') : null,
+        total ? h('button.btn.small', { onclick: addTemplate }, icon('plus', 14), '定番の持ち物を追加') : null,
+        checked ? h('button.btn.small.danger', { onclick: clearChecked }, icon('trash', 14), 'チェック済みを削除') : null,
       );
     }
 

@@ -1,29 +1,20 @@
 /* ===== Vlog ===== */
-.view-vlog .vl-lead { font-size: 13px; margin-top: 2px; }
 .view-vlog input[type=range] { accent-color: var(--accent); }
 .vl-danger { color: var(--danger); }
 .vl-check { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; }
 .vl-check input { width: 18px; height: 18px; accent-color: var(--accent); }
 
-/* ---- 一覧 ---- */
-.vl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; }
-.vl-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); display: flex; flex-direction: column; }
-.vl-card-cover { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; padding: 0; border: none; cursor: pointer; overflow: hidden;
-  background: linear-gradient(135deg, var(--accent) 0%, var(--warm) 100%); color: var(--accent-text); }
-.vl-card-cover img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .3s; }
-.vl-card-cover:hover img { transform: scale(1.04); }
-.vl-card-ph { display: grid; place-items: center; height: 100%; opacity: .9; }
-.vl-card-aspect, .vl-card-dur { position: absolute; bottom: 8px; padding: 2px 8px; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.vl-card-aspect { left: 8px; }
-.vl-card-dur { right: 8px; }
-.vl-card-play { position: absolute; inset: 0; margin: auto; width: 52px; height: 52px; display: grid; place-items: center; border-radius: 50%;
-  background: rgba(0,0,0,.45); color: #fff; opacity: 0; transition: opacity .2s; }
-.vl-card-cover:hover .vl-card-play, .vl-card-cover:focus-visible .vl-card-play { opacity: 1; }
-.vl-card-body { display: flex; align-items: center; gap: 8px; padding: 10px 8px 12px 14px; }
-.vl-card-text { flex: 1; min-width: 0; }
-.vl-card-text h3 { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vl-card-text p { font-size: 12px; }
-.vl-card-actions { display: flex; }
+/* ---- 戻る・新規作成（vlog/new） ---- */
+.vl-back { min-height: 44px; padding-left: 10px; }
+.vl-back-row { margin-bottom: 12px; }
+.page.view-vlog:has(.vl-new) { max-width: 640px; }
+.vl-new { display: flex; flex-direction: column; gap: 16px; border: 2px solid var(--ink-line); box-shadow: var(--shadow-pop); }
+.vl-new-head { display: flex; align-items: flex-start; gap: 12px; }
+.vl-new-head h2 { font-size: 19px; }
+.vl-new-head p { font-size: 13px; margin-top: 2px; }
+.vl-new-icon { display: grid; place-items: center; width: 44px; height: 44px; flex-shrink: 0; border-radius: 50%; background: var(--sky-2); color: var(--sky-text); border: 2px solid var(--ink-line); }
+.vl-check { min-height: 44px; }
+.vl-new-go { width: 100%; min-height: 52px; font-size: 16px; }
 
 /* ---- エディタ ---- */
 .page.vl-editor-page { max-width: 1320px; }
@@ -32,7 +23,8 @@
 .vl-title-input { flex: 1; min-width: 0; font-size: 18px; font-weight: 700; border-color: transparent; background: transparent; padding: 6px 10px; }
 .vl-title-input:hover { border-color: var(--border); }
 .vl-save { font-size: 12px; color: var(--muted); white-space: nowrap; }
-.vl-save.ok::before { content: '✓ '; color: var(--accent); }
+.vl-save { display: inline-flex; align-items: center; gap: 3px; }
+.vl-save.ok .icon { color: var(--accent); }
 
 .vl-editor { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-areas: "preview insp" "timeline timeline" "bin bin"; gap: 16px; align-items: start; }
 .vl-preview { grid-area: preview; padding: 12px; }
@@ -187,18 +179,6 @@
 }
 
 /* ===== 思い出ムービー（おまかせ） mv- ===== */
-/* 一覧の目立つ入口 */
-.mv-cta { display: flex; align-items: center; gap: 12px; margin: 0 0 18px; padding: 14px 16px; border-radius: var(--radius);
-  background: var(--sun); color: #2a2440; border: 2px solid var(--ink-line); box-shadow: var(--shadow-pop); transition: transform .1s, box-shadow .1s; }
-.mv-cta:hover { transform: translateY(-1px); }
-.mv-cta:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink-line); }
-.mv-cta-icon { display: grid; place-items: center; width: 46px; height: 46px; flex-shrink: 0; border-radius: 50%; background: #fff; color: #f04e2a; border: 2px solid var(--ink-line); }
-.mv-cta-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.4; }
-.mv-cta-text strong { font-size: 16px; }
-.mv-cta-text span { font-size: 12px; opacity: .8; }
-.mv-cta-go { display: grid; place-items: center; width: 36px; height: 36px; flex-shrink: 0; border-radius: 50%; background: #f04e2a; color: #fff; border: 2px solid var(--ink-line); }
-.mv-auto-chip { margin-right: 6px; padding: 0 8px; font-size: 11px; }
-
 /* セットアップシート */
 .page.mv-page { max-width: 640px; }
 .mv-top { margin-bottom: 12px; }
@@ -214,7 +194,7 @@
 .mv-opt { display: flex; flex-direction: column; gap: 6px; }
 .mv-opt-label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 800; color: var(--muted); }
 .mv-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.mv-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 6px 14px; border-radius: 999px; border: 2px solid var(--border); background: var(--surface);
+.mv-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 14px; border-radius: 999px; border: 2px solid var(--border); background: var(--surface);
   color: var(--text); font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; transition: background .12s, border-color .12s, transform .08s; }
 .mv-chip small { font-size: 11px; font-weight: 500; color: var(--muted); }
 .mv-chip:hover { background: var(--surface-2); }
@@ -225,7 +205,8 @@
 .mv-dot-pop { background: var(--accent); }
 .mv-dot-calm { background: var(--sky); }
 .mv-dot-genki { background: var(--sun); }
-.mv-own-name { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.mv-own-name { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.mv-own-name span { min-width: 0; }
 .mv-own-name:empty { display: none; }
 .mv-listen { padding: 2px 10px; font-size: 12px; }
 .mv-listen[hidden] { display: none; }
@@ -237,6 +218,7 @@
 .mv-status { text-align: center; font-size: 13px; margin-top: -8px; }
 .mv-status:empty { display: none; }
 .mv-note { font-size: 12px; }
+.mv-note .icon { color: var(--accent); vertical-align: -1px; }
 
 /* エディタ: テキストクリップ・内蔵 BGM */
 .vl-tcard.mv-ttext { display: flex; align-items: center; justify-content: center; padding: 18px 6px 4px; background: var(--accent); color: var(--accent-text); }
@@ -256,5 +238,4 @@
   .mv-covers img { width: 60px; height: 80px; left: 10px; }
   .mv-hero-text h2 { font-size: 18px; }
   .mv-chip { padding: 6px 12px; font-size: 13px; }
-  .mv-cta-text strong { font-size: 14px; }
 }

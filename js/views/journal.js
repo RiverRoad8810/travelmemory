@@ -2,7 +2,43 @@
 import { db, onChange, mediaURL, addMediaFiles } from '../db.js';
 import { h, icon, modal, toast, confirmDialog, field, empty, pickFiles, fmtDate, ymd, tripDays, fmtDuration } from '../ui.js';
 
-const MOODS = ['😆', '😊', '😌', '😋', '🤩', '😴', '😢'];
+// ---------------- 気分（オリジナルの顔アイコン） ----------------
+// 顔の SVG（viewBox 48x48）。色は css/journal.css の .jn-face-<key> で --mf として指定する。
+//   .bg 顔の地 / .ln インクの線 / .ink インクの塗り / .ck ほっぺ / .hl 目のハイライト / .tg 舌 / .tr 涙
+const HAPPY_EYES = '<path class="ln" d="M13 21q3.5-5 7 0M28 21q3.5-5 7 0"/>';
+const CHEEKS = '<circle class="ck" cx="11.5" cy="28" r="3"/><circle class="ck" cx="36.5" cy="28" r="3"/>';
+const MOODS = [
+  { key: 'best', label: '最高', art: HAPPY_EYES + CHEEKS + '<path class="ink" d="M14 27h20q-1 11-10 11t-10-11z"/>' },
+  { key: 'fun', label: '楽しい', art: '<circle class="ink" cx="17" cy="21" r="2.6"/><circle class="ink" cx="31" cy="21" r="2.6"/>' + CHEEKS + '<path class="ln" d="M15 28q9 9 18 0"/>' },
+  { key: 'relax', label: 'のんびり', art: '<path class="ln" d="M13 22q3.5 3.5 7 0M28 22q3.5 3.5 7 0"/>' + CHEEKS + '<path class="ln" d="M19 31q5 3.5 10 0"/>' },
+  { key: 'yum', label: 'おいしい', art: HAPPY_EYES + '<path class="tg" d="M23 31.6q-.5 6.4 4 6.4t4-8.2"/><path class="ln" d="M15 28q9 8 18 0"/>' },
+  { key: 'wow', label: '感動', art: '<path class="ln" d="M12 13.5l5-2.5M36 13.5l-5-2.5"/><circle class="ink" cx="17" cy="21" r="4.2"/><circle class="ink" cx="31" cy="21" r="4.2"/><circle class="hl" cx="18.4" cy="19.5" r="1.5"/><circle class="hl" cx="32.4" cy="19.5" r="1.5"/><ellipse class="ink" cx="24" cy="33" rx="4" ry="4.8"/>' },
+  { key: 'tired', label: 'つかれた', art: '<path class="ln" d="M13 21h7M28 21h7M14.5 21q2 3 4 0M29.5 21q2 3 4 0"/><path class="ln" d="M18 33q3-2.4 6 0t6 0"/>' },
+  { key: 'sad', label: 'かなしい', art: '<path class="ln" d="M12.5 17l6-3M35.5 17l-6-3"/><circle class="ink" cx="17" cy="22" r="2.4"/><circle class="ink" cx="31" cy="22" r="2.4"/><path class="tr" d="M34 27q-3 4.2 0 6q3-1.8 0-6z"/><path class="ln" d="M17 35q7-6 14 0"/>' },
+];
+const MOOD_BY_KEY = new Map(MOODS.map((m) => [m.key, m]));
+// 旧データ（絵文字で保存）→ キー
+const LEGACY_MOODS = { '😆': 'best', '😊': 'fun', '😌': 'relax', '😋': 'yum', '🤩': 'wow', '😴': 'tired', '😢': 'sad' };
+/** 保存値（キー or 旧絵文字）をキーに正規化。不明なら '' */
+function moodKey(v) {
+  if (!v) return '';
+  if (MOOD_BY_KEY.has(v)) return v;
+  return LEGACY_MOODS[String(v).trim()] || '';
+}
+/** 気分の顔アイコン（SVG 要素） */
+function moodFace(key, size = 24) {
+  const m = MOOD_BY_KEY.get(key);
+  if (!m) return null;
+  const tpl = document.createElement('template');
+  tpl.innerHTML = `<svg class="jn-face jn-face-${m.key}" viewBox="0 0 48 48" width="${size}" height="${size}" aria-hidden="true" focusable="false"><circle class="bg" cx="24" cy="24" r="20"/>${m.art}</svg>`;
+  return tpl.content.firstChild;
+}
+/** カード用の小さな気分表示（顔 + ラベル） */
+function moodTag(v) {
+  const m = MOOD_BY_KEY.get(moodKey(v));
+  return m ? h('span.jn-mood-tag', { title: `気分: ${m.label}` }, moodFace(m.key, 24), h('span', m.label)) : null;
+}
+
 const ACCEPT = 'image/*,video/*';
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -46,20 +82,20 @@ function createPending(onUpdate) {
   return api;
 }
 
-/** 気分ピッカー */
+/** 気分ピッカー（顔 + ラベル。もう一度押すと解除） */
 function moodPicker(initial = '') {
-  let value = initial || '';
+  let value = moodKey(initial);
   const btns = MOODS.map((m) => h('button.jn-mood', {
-    type: 'button', 'aria-label': `気分 ${m}`, 'aria-pressed': String(m === value),
-    onclick: () => { value = value === m ? '' : m; sync(); },
-  }, m));
+    type: 'button', 'aria-pressed': String(m.key === value), dataset: { mood: m.key },
+    onclick: () => { value = value === m.key ? '' : m.key; sync(); },
+  }, h('span.jn-mood-face', moodFace(m.key, 44)), h('span.jn-mood-label', m.label)));
   const sync = () => btns.forEach((b) => {
-    const on = b.textContent === value;
+    const on = b.dataset.mood === value;
     b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
   });
   sync();
   const el = h('div.jn-moods', { role: 'group', 'aria-label': '気分' }, btns);
-  return { el, get value() { return value; }, set value(v) { value = v || ''; sync(); } };
+  return { el, get value() { return value; }, set value(v) { value = moodKey(v); sync(); } };
 }
 
 /** ドラッグ&ドロップ受付 */
@@ -176,7 +212,7 @@ function openEditor(entry, mediaById, tripId, onDone) {
     h('div.row', field('場所', place), field('日時', when)),
     field('気分', mood.el),
     h('div.field', h('span.field-label', '写真・動画'), mediaBox,
-      h('small.hint', '× で外しても、写真・動画はアルバムに残ります。')),
+      h('small.hint', 'この記録から外しても、写真・動画はアルバムに残ります。')),
   );
   enableDrop(form, (files) => pending.add(files));
 
@@ -241,7 +277,7 @@ export default {
     const place = h('input', { placeholder: '場所（例: 清水寺）', 'aria-label': '場所' });
     const when = h('input', { type: 'datetime-local', value: toLocalInput(), 'aria-label': '日時' });
     const mood = moodPicker();
-    const postBtn = h('button.btn.primary.jn-post', { type: 'button', onclick: () => post() }, icon('check', 16), '記録する');
+    const postBtn = h('button.btn.primary.jn-post', { type: 'button', onclick: () => post() }, icon('plus', 16), h('span', '記録を追加'));
     const attachBtn = h('button.btn.jn-attach', {
       type: 'button', onclick: async () => pending.add(await pickFiles({ accept: ACCEPT })),
     }, icon('upload', 16), h('span', '写真・動画'));
@@ -262,18 +298,17 @@ export default {
         });
         text.value = ''; place.value = ''; mood.value = ''; pending.clear();
         when.value = toLocalInput();
-        const d = ymd(entry.datetime);
-        if (filter !== 'all' && filter !== d) filter = 'all';
+        if (filter !== 'all' && filter !== groupKey(ymd(entry.datetime))) filter = 'all';
         toast(added.length ? `記録しました（写真・動画 ${added.length} 件はアルバムにも追加）` : '記録しました');
         await refresh();
       } catch (e) {
         console.error(e); toast('保存に失敗しました: ' + e.message);
       } finally {
-        posting = false; postBtn.disabled = false; postBtn.lastChild.textContent = '記録する';
+        posting = false; postBtn.disabled = false; postBtn.lastChild.textContent = '記録を追加';
       }
     }
 
-    const composer = h('section.card.jn-composer', { 'aria-label': '記録する' },
+    const composer = h('section.card.jn-composer', { 'aria-label': '記録を追加' },
       text,
       h('div.jn-meta',
         h('label.jn-inline', icon('map', 16), place),
@@ -306,10 +341,19 @@ export default {
     const timeline = h('div.jn-timeline');
     root.append(composer, chips, timeline);
 
-    const dayLabel = (d) => {
-      const i = dayIndex(d);
-      return i >= 0 ? `${i + 1}日目 ${fmtDate(d)}` : fmtDate(d) + (d.slice(0, 4) !== String(new Date().getFullYear()) ? ` ${d.slice(0, 4)}` : '');
+    // 旅程の前後は「出発前」「帰ったあと」にまとめる
+    const first = days[0] || null;
+    const last = days.at(-1) || null;
+    const groupKey = (d) => (first && d < first ? 'before' : last && d > last ? 'after' : d);
+    const isOutside = (k) => k === 'before' || k === 'after';
+    const groupLabel = (k, short = false) => {
+      if (k === 'before') return '出発前';
+      if (k === 'after') return '帰ったあと';
+      const i = dayIndex(k);
+      if (i >= 0) return short ? `${i + 1}日目` : `${i + 1}日目 ${fmtDate(k)}`;
+      return fmtDate(k) + (!short && k.slice(0, 4) !== String(new Date().getFullYear()) ? ` ${k.slice(0, 4)}` : '');
     };
+    const keyOrder = (k) => (k === 'before' ? '0' : k === 'after' ? '2' : '1' + k);
 
     async function refresh() {
       const token = ++renderToken;
@@ -320,55 +364,56 @@ export default {
 
       const groups = new Map();
       for (const e of entries) {
-        const d = ymd(e.datetime);
-        if (!groups.has(d)) groups.set(d, []);
-        groups.get(d).push(e);
+        const k = groupKey(ymd(e.datetime));
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push(e);
       }
-      // チップ: 旅程の各日 + 旅程外で記録のある日
-      const chipDays = [...new Set([...days, ...groups.keys()])].sort();
-      if (filter !== 'all' && !chipDays.includes(filter)) filter = 'all';
+      // チップ: 出発前 + 旅程の各日 + 旅程外の日（日程未設定時）+ 帰ったあと
+      const chipKeys = [...new Set([...days, ...groups.keys()])].sort((a, b) => keyOrder(a).localeCompare(keyOrder(b)));
+      if (filter !== 'all' && !chipKeys.includes(filter)) filter = 'all';
       const chip = (key, label, count) => h('button.jn-chip' + (filter === key ? '.on' : ''), {
         type: 'button', role: 'tab', 'aria-selected': String(filter === key),
         onclick: () => { filter = key; refresh(); },
       }, label, count ? h('span.jn-chip-n', count) : null);
       chips.replaceChildren(
         chip('all', '全て', entries.length),
-        ...chipDays.map((d) => {
-          const i = dayIndex(d);
-          return chip(d, i >= 0 ? `${i + 1}日目` : fmtDate(d), groups.get(d)?.length || 0);
-        }),
+        ...chipKeys.map((k) => chip(k, groupLabel(k, true), groups.get(k)?.length || 0)),
       );
       chips.hidden = !entries.length;
 
       if (!entries.length) {
         timeline.replaceChildren(empty('journal', 'まだ記録がありません',
-          '旅の途中の「いま」を残しましょう。添付した写真・動画はアルバムにも追加されます。'));
+          '旅の途中の「いま」を残しましょう。添付した写真・動画はアルバムにも追加されます。',
+          h('button.btn', { type: 'button', onclick: () => { composer.scrollIntoView({ block: 'center', behavior: 'smooth' }); text.focus({ preventScroll: true }); } },
+            icon('edit', 16), '最初の記録を書く')));
         return;
       }
 
-      const shownDays = filter === 'all' ? [...groups.keys()] : groups.has(filter) ? [filter] : [];
-      if (!shownDays.length) {
-        timeline.replaceChildren(h('div.jn-none.muted', `${dayLabel(filter)} の記録はまだありません。`));
+      const shown = [...groups.keys()].sort((a, b) => keyOrder(a).localeCompare(keyOrder(b)))
+        .filter((k) => filter === 'all' || k === filter);
+      if (!shown.length) {
+        timeline.replaceChildren(h('div.jn-none.muted', `${groupLabel(filter)} の記録はまだありません。`));
         return;
       }
 
-      timeline.replaceChildren(...shownDays.map((d) => h('section.jn-day',
-        h('h3.jn-day-head', h('span', dayLabel(d)), h('small.muted', `${groups.get(d).length}件`)),
-        h('ol.jn-list', groups.get(d).map((e) => entryCard(e, mediaById))),
+      timeline.replaceChildren(...shown.map((k) => h('section.jn-day',
+        h('h3.jn-day-head', h('span', groupLabel(k)), h('small.muted', `${groups.get(k).length}件`)),
+        h('ol.jn-list', groups.get(k).map((e) => entryCard(e, mediaById, isOutside(k)))),
       )));
     }
 
-    function entryCard(e, mediaById) {
+    function entryCard(e, mediaById, withDate) {
       const list = (e.mediaIds || []).map((id) => mediaById.get(id)).filter(Boolean);
       return h('li.jn-entry',
-        h('div.jn-dot', e.mood ? h('span.jn-dot-mood', e.mood) : null),
+        h('div.jn-dot'),
         h('article.card.jn-card',
           h('div.jn-card-head',
-            h('time.jn-time', { dateTime: e.datetime }, hhmm(e.datetime)),
-            e.place ? h('a.jn-place', { href: mapsURL(e.place), target: '_blank', rel: 'noopener noreferrer', title: 'Google マップで開く' },
-              icon('map', 14), h('span', e.place)) : h('span.jn-spacer'),
+            h('time.jn-time', { dateTime: e.datetime }, (withDate ? fmtDate(ymd(e.datetime)) + ' ' : '') + hhmm(e.datetime)),
+            moodTag(e.mood),
             h('button.icon-btn.jn-edit-btn', { type: 'button', 'aria-label': '編集', onclick: () => openEditor(e, mediaById, tripId, refresh) }, icon('edit', 16)),
           ),
+          e.place ? h('a.jn-place', { href: mapsURL(e.place), target: '_blank', rel: 'noopener noreferrer', title: 'Google マップで開く' },
+            icon('map', 14), h('span', e.place)) : null,
           e.text ? h('p.jn-body', e.text) : null,
           mediaGrid(list),
         ),

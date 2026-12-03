@@ -19,11 +19,11 @@ export default async function renderAbout(app) {
   const storageBox = h('div.about-storage', h('p.muted', '保存容量を確認しています…'));
   const page = h('main.page.about',
     section('使い方', h('ol.about-steps',
-      h('li', h('strong', '計画'), '：日程・予算・持ち物を準備します。'),
+      h('li', h('strong', '計画'), '：日程・持ち物を準備します。'),
+      h('li', h('strong', 'お金'), '：支出を記録して、同行者と割り勘・精算します。'),
       h('li', h('strong', '記録'), '：旅行中に「いま」を写真付きで残します。'),
       h('li', h('strong', 'アルバム'), '：写真と動画を日ごとに整理します。'),
-      h('li', h('strong', 'スライドショー'), '：BGM 付きで思い出を再生します。'),
-      h('li', h('strong', 'Vlog'), '：写真と動画をつないで動画を書き出します。'),
+      h('li', h('strong', '作品'), '：おまかせムービー・スライドショー・自分で編集する動画を作ります。'),
     )),
     section('ホーム画面に追加', installBlock()),
     section('データの保存について', h('div.form',
@@ -71,7 +71,7 @@ async function renderStorage(box) {
     if (est) rows.push(h('p', `使用中: ${mb(est.usage)}（上限の目安: ${mb(est.quota)}）`));
     const persisted = await navigator.storage?.persisted?.();
     if (persisted) {
-      rows.push(h('p.chip.accent', '✓ データは消えにくい設定になっています'));
+      rows.push(h('p.chip.accent', icon('check', 14), 'データは消えにくい設定になっています'));
     } else if (navigator.storage?.persist) {
       rows.push(h('p.muted', '容量が足りなくなると、ブラウザが古いデータを自動で消すことがあります。'));
       rows.push(h('button.btn.small', {

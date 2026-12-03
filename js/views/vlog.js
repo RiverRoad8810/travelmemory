@@ -1,4 +1,5 @@
-// Vlog: 写真・動画をつないで動画を作る簡易エディタ（一覧 / 編集 / 書き出し）
+// Vlog: 写真・動画をつないで動画を作る簡易エディタ（新規 / 編集 / 書き出し）
+// ルート: vlog/new（新規）, vlog/auto（思い出ムービー）, vlog/:vlogId（編集）。一覧は作品タブ（works.js）
 //
 // vlogs ストアの形:
 //   {id, tripId, title, clips:[Clip], bgm: Blob|null, bgmName, settings:{...DEFAULT_SETTINGS}, createdAt, updatedAt}
@@ -8,8 +9,8 @@
 //   テキストクリップ（日付カードなど）: {id, kind:'text', mediaId:null, text, duration, transition, ...}
 // 思い出ムービー（おまかせ）で作ったものは auto:true。内蔵 BGM のときは bgmBuiltin:'pop'|'calm'|'genki', bgmSeconds
 import { db, uid, mediaURL, onChange } from '../db.js';
-import { h, icon, modal, toast, confirmDialog, field, empty, fmtDuration, pickFiles, tripDays } from '../ui.js';
-import { Player, DEFAULT_SETTINGS, ASPECTS, clipLength, knownDuration, buildTimeline, isTextClip } from './vlog/engine.js';
+import { h, icon, toast, field, empty, fmtDuration, pickFiles, tripDays } from '../ui.js';
+import { Player, DEFAULT_SETTINGS, ASPECTS, clipLength, knownDuration, isTextClip } from './vlog/engine.js';
 import { runExport, canExport, pickMime } from './vlog/export.js';
 import { planMovie, MOODS, LENGTHS } from './vlog/auto.js';
 import { renderBgm, BGM_TRACKS, bgmLabel } from './vlog/bgm.js';
@@ -19,8 +20,10 @@ export default {
   title: 'Vlog',
   icon: 'vlog',
   async render(root, ctx) {
+    if (!ctx.sub) { location.replace(`#/trip/${ctx.tripId}/works`); return () => {}; } // 一覧は作品タブ
     if (ctx.sub === 'auto') return renderAuto(root, ctx);
-    return ctx.sub ? renderEditor(root, ctx, ctx.sub) : renderList(root, ctx);
+    if (ctx.sub === 'new') return renderNew(root, ctx);
+    return renderEditor(root, ctx, ctx.sub);
   },
 };
 
@@ -75,118 +78,55 @@ function fmtSec(s) {
   return s < 60 ? `${(Math.round(s * 10) / 10).toFixed(1)}秒` : fmtDuration(s);
 }
 
-// ---------------- 一覧 ----------------
-async function renderList(root, ctx) {
+// ---------------- 新規作成（#/trip/:id/vlog/new） ----------------
+// 一覧は「作品」タブ（works.js）にある。ここは「自分で編集」から来る新規作成フォーム。
+async function renderNew(root, ctx) {
   const { trip, tripId } = ctx;
-  const [vlogs, media] = await Promise.all([db.byTrip('vlogs', tripId), db.byTrip('media', tripId)]);
-  const mediaMap = new Map(media.map((m) => [m.id, m]));
-  vlogs.forEach((v) => normalize(v, trip));
-  vlogs.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  const worksHash = `#/trip/${tripId}/works`;
+  const media = await db.byTrip('media', tripId);
+  if (!media.length) { location.replace(worksHash); return; }
 
-  const rerender = () => { root.replaceChildren(); renderList(root, ctx); };
-  const open = (v) => ctx.navigate(`#/trip/${tripId}/vlog/${v.id}`);
-
-  const create = () => {
-    const titleIn = h('input', { name: 'title', value: `${trip.title} Vlog`, maxLength: 80 });
-    const aspectSel = h('select', { name: 'aspect' }, Object.entries(ASPECT_LABEL).map(([k, l]) => h('option', { value: k }, l)));
-    const auto = h('input', { type: 'checkbox', checked: true });
-    const form = h('div.form',
-      field('タイトル', titleIn),
-      field('縦横比', aspectSel, '縦長は SNS のショート動画向けです'),
-      h('label.vl-check', auto, h('span', `アルバムの素材を撮影順に並べて始める（最大${MAX_AUTO}件）`)),
-    );
-    modal({
-      title: '新しい Vlog', content: form,
-      actions: [
-        { label: 'キャンセル' },
-        {
-          label: '作成して編集', primary: true, onClick: async () => {
-            const title = titleIn.value.trim();
-            if (!title) { toast('タイトルを入力してください'); return false; }
-            const now = new Date().toISOString();
-            const v = normalize({
-              id: uid(), tripId, title, clips: auto.checked ? autoClips(media) : [], bgm: null, bgmName: '',
-              settings: { aspect: aspectSel.value }, createdAt: now, updatedAt: now,
-            }, trip);
-            await db.put('vlogs', v);
-            open(v);
-          },
-        },
-      ],
-    });
+  const titleIn = h('input', { name: 'title', value: `${trip.title} Vlog`, maxLength: 80 });
+  const aspectSel = h('select', { name: 'aspect' }, Object.entries(ASPECT_LABEL).map(([k, l]) => h('option', { value: k }, l)));
+  const auto = h('input', { type: 'checkbox', checked: true });
+  let busy = false;
+  const create = async () => {
+    if (busy) return;
+    const title = titleIn.value.trim();
+    if (!title) { toast('タイトルを入力してください'); titleIn.focus(); return; }
+    busy = true;
+    try {
+      const now = new Date().toISOString();
+      const v = normalize({
+        id: uid(), tripId, title, clips: auto.checked ? autoClips(media) : [], bgm: null, bgmName: '',
+        settings: { aspect: aspectSel.value }, createdAt: now, updatedAt: now,
+      }, trip);
+      await db.put('vlogs', v);
+      location.replace(`#/trip/${tripId}/vlog/${v.id}`); // 戻るでこのフォームに戻らないように
+    } catch (e) {
+      console.error(e); busy = false; toast('作成できませんでした');
+    }
   };
 
-  const rename = (v) => {
-    const inp = h('input', { value: v.title, maxLength: 80 });
-    modal({
-      title: '名前を変更', content: h('div.form', field('タイトル', inp)),
-      actions: [
-        { label: 'キャンセル' },
-        {
-          label: '保存', primary: true, onClick: async () => {
-            const t = inp.value.trim();
-            if (!t) { toast('タイトルを入力してください'); return false; }
-            await db.put('vlogs', { ...v, title: t, updatedAt: new Date().toISOString() });
-            rerender();
-          },
-        },
-      ],
-    });
-  };
-
-  const remove = async (v) => {
-    if (!(await confirmDialog(`Vlog「${v.title}」を削除します。素材の写真・動画は残ります。`))) return;
-    await db.delete('vlogs', v.id);
-    toast('削除しました');
-    rerender();
-  };
-
-  const head = h('div.section-head',
-    h('div', h('h2', 'Vlog'), h('p.muted.vl-lead', '写真と動画をつないで、旅の動画を作りましょう。')),
-    media.length ? h('button.btn' + (vlogs.length ? '.primary' : ''), { onclick: create }, icon('plus'), '新しい Vlog') : null,
-  );
-  const cta = h('a.mv-cta', { href: `#/trip/${tripId}/vlog/auto` },
-    h('span.mv-cta-icon', icon('sparkle', 24)),
-    h('span.mv-cta-text', h('strong', '思い出ムービーをつくる（おまかせ）'), h('span', '写真を選んで BGM つきのムービーに。あとから編集もできます')),
-    h('span.mv-cta-go', icon('forward', 20)),
-  );
-
-  if (!media.length) {
-    root.append(head, empty('vlog', '素材がありません', 'アルバムに写真や動画を追加すると、Vlog を作れます。',
-      h('button.btn.primary', { onclick: () => ctx.navigate(`#/trip/${tripId}/album`) }, icon('album'), 'アルバムへ')));
-    return;
-  }
-  if (!vlogs.length) {
-    const nImg = media.filter((m) => m.type === 'image').length;
-    root.append(head, cta, empty('vlog', 'まだ Vlog がありません', `写真 ${nImg} 枚・動画 ${media.length - nImg} 本から動画を作れます。`,
-      h('button.btn', { onclick: create }, icon('plus'), '自分で編集してつくる')));
-    return;
-  }
-
-  const grid = h('div.vl-grid', vlogs.map((v) => {
-    const first = v.clips.map((c) => mediaMap.get(c.mediaId)).find(Boolean);
-    const { total } = buildTimeline(v, mediaMap);
-    const upd = v.updatedAt ? new Date(v.updatedAt) : null;
-    return h('article.vl-card',
-      h('button.vl-card-cover', { onclick: () => open(v), 'aria-label': `${v.title} を開く` },
-        first ? h('img', { src: mediaURL(first, 'thumb'), alt: '', loading: 'lazy' }) : h('span.vl-card-ph', icon('vlog', 32)),
-        h('span.vl-card-aspect', v.settings.aspect),
-        total ? h('span.vl-card-dur', fmtDuration(total)) : null,
-        h('span.vl-card-play', icon('play', 22)),
+  root.append(
+    h('div.vl-back-row', backToWorks(tripId)),
+    h('section.card.vl-new',
+      h('div.vl-new-head', h('span.vl-new-icon', icon('vlog', 22)), h('div',
+        h('h2', '自分で編集してつくる'),
+        h('p.muted', '写真と動画を並べて、字幕や BGM を付けた動画を作ります。'))),
+      h('div.form',
+        field('タイトル', titleIn),
+        field('縦横比', aspectSel, '縦長は SNS のショート動画向けです'),
+        h('label.vl-check', auto, h('span', `アルバムの素材を撮影順に並べて始める（最大${MAX_AUTO}件）`)),
       ),
-      h('div.vl-card-body',
-        h('div.vl-card-text',
-          h('h3', v.title),
-          h('p.muted', v.auto ? h('span.chip.sun.mv-auto-chip', 'おまかせ') : null, [`${v.clips.length}クリップ`, v.bgm ? 'BGMあり' : null, upd ? `${upd.getMonth() + 1}/${upd.getDate()} 更新` : null].filter(Boolean).join(' · ')),
-        ),
-        h('div.vl-card-actions',
-          h('button.icon-btn', { onclick: () => rename(v), 'aria-label': '名前を変更', title: '名前を変更' }, icon('edit')),
-          h('button.icon-btn.vl-danger', { onclick: () => remove(v), 'aria-label': '削除', title: '削除' }, icon('trash')),
-        ),
-      ),
-    );
-  }));
-  root.append(head, cta, grid);
+      h('button.btn.primary.vl-new-go', { onclick: create }, icon('edit', 18), '作成して編集'),
+    ),
+  );
+}
+
+/** 「← 作品」 戻るボタン */
+function backToWorks(tripId, cls = '') {
+  return h('a.btn.small.vl-back' + cls, { href: `#/trip/${tripId}/works` }, icon('back', 16), '作品');
 }
 
 // ---------------- 思い出ムービー（おまかせ） ----------------
@@ -194,7 +134,6 @@ let justCreated = null; // 作成直後のエディタで一言出すため
 
 async function renderAuto(root, ctx) {
   const { trip, tripId } = ctx;
-  const listHash = `#/trip/${tripId}/vlog`;
   const media = await db.byTrip('media', tripId);
   root.classList.add('mv-page');
   let disposed = false;
@@ -207,7 +146,7 @@ async function renderAuto(root, ctx) {
     listenBtn?.classList.remove('playing');
   };
 
-  const back = h('a.btn.small', { href: listHash }, icon('back', 16), 'Vlog 一覧');
+  const back = backToWorks(tripId);
   if (!media.length) {
     root.append(h('div.mv-top', back), empty('movie', '写真や動画がまだありません', 'アルバムに旅の写真・動画を追加すると、おまかせで思い出ムービーを作れます。',
       h('button.btn.primary', { onclick: () => ctx.navigate(`#/trip/${tripId}/album`) }, icon('album'), 'アルバムへ')));
@@ -255,7 +194,7 @@ async function renderAuto(root, ctx) {
     if (v === 'own') {
       const [f] = await pickFiles({ accept: 'audio/*', multiple: false });
       if (f && (f.type.startsWith('audio') || /\.(mp3|m4a|aac|wav|ogg|oga|flac|opus)$/i.test(f.name)) && f.size <= 60e6) {
-        st.own = f; st.bgm = 'own'; ownName.textContent = `♪ ${f.name}`;
+        st.own = f; st.bgm = 'own'; ownName.replaceChildren(icon('music', 14), h('span', f.name));
       } else if (f) toast('60MB 以下の音声ファイルを選んでください');
       bgmSel.paint();
       listenBtn.hidden = st.bgm === 'own' || st.bgm === 'none';
@@ -308,7 +247,7 @@ async function renderAuto(root, ctx) {
     ),
     goBtn,
     status,
-    h('p.hint.mv-note', 'お気に入り（♥）の写真を優先して、日ごとにバランスよく選びます。できたムービーはあとから自由に編集・書き出しできます。'),
+    h('p.hint.mv-note', 'お気に入り（', icon('heart', 12), '）の写真を優先して、日ごとにバランスよく選びます。できたムービーはあとから自由に編集・書き出しできます。'),
   );
   root.append(h('div.mv-top', back), sheet);
 
@@ -362,11 +301,11 @@ async function renderAuto(root, ctx) {
 // ---------------- エディタ ----------------
 async function renderEditor(root, ctx, vlogId) {
   const { trip, tripId } = ctx;
-  const listHash = `#/trip/${tripId}/vlog`;
+  const listHash = `#/trip/${tripId}/works`;
   const stored = await db.get('vlogs', vlogId);
   if (!stored || stored.tripId !== tripId) {
     toast('Vlog が見つかりません');
-    ctx.navigate(listHash);
+    location.replace(listHash);
     return;
   }
   const vlog = normalize(stored, trip);
@@ -383,6 +322,7 @@ async function renderEditor(root, ctx, vlogId) {
   // ---- 保存（デバウンス） ----
   let saveTimer = null, dirty = false;
   const saveState = h('span.vl-save', '保存済み');
+  const markSaved = () => { saveState.replaceChildren(icon('check', 13), '保存済み'); saveState.classList.add('ok'); };
   function scheduleSave() {
     dirty = true;
     saveState.textContent = '編集中…';
@@ -397,7 +337,7 @@ async function renderEditor(root, ctx, vlogId) {
     vlog.updatedAt = new Date().toISOString();
     try {
       await db.put('vlogs', vlog);
-      if (!disposed) { saveState.textContent = '保存済み'; saveState.classList.add('ok'); }
+      if (!disposed) markSaved();
     } catch (e) {
       console.error(e);
       if (!disposed) saveState.textContent = '保存に失敗しました';
@@ -477,7 +417,7 @@ async function renderEditor(root, ctx, vlogId) {
   });
   const exportBtn = h('button.btn.primary', { onclick: doExport }, icon('download'), h('span', '書き出し'));
   const top = h('div.vl-top',
-    h('button.btn.small', { onclick: () => ctx.navigate(listHash) }, icon('back', 16), h('span.vl-hide-sm', 'Vlog 一覧')),
+    h('a.btn.small.vl-back', { href: listHash, 'aria-label': '作品へ戻る' }, icon('back', 16), '作品'),
     h('div.vl-top-title', titleInput, saveState),
     exportBtn,
   );
@@ -1062,13 +1002,13 @@ async function renderEditor(root, ctx, vlogId) {
   // ---- 初期描画 ----
   player.setData(vlog, mediaMap);
   changed();
-  if (!missing) { dirty = false; clearTimeout(saveTimer); saveState.textContent = '保存済み'; saveState.classList.add('ok'); }
+  if (!missing) { dirty = false; clearTimeout(saveTimer); markSaved(); }
   renderInspector();
   renderBin();
   player.seek(0);
   if (justCreated === vlog.id) {
     justCreated = null;
-    toast('ムービーができました！ ▶ で再生、気になるところは編集できます', 3600);
+    toast('ムービーができました！再生ボタンで見て、気になるところは編集できます', 3600);
   }
 
   return () => {
