@@ -2,6 +2,8 @@
 // バンドラを使わないため、ネイティブ側が注入する window.Capacitor.Plugins を直接使う。
 //   使用プラグイン: @capacitor/app, @capacitor/filesystem, @capacitor/share
 
+import { t } from './i18n.js';
+
 const cap = () => window.Capacitor;
 export const isNative = () => !!cap()?.isNativePlatform?.();
 export const platform = () => cap()?.getPlatform?.() || 'web';
@@ -22,7 +24,7 @@ export async function saveOrShare(blob, name, { title = name } = {}) {
     return true;
   }
   const Filesystem = plugin('Filesystem'), Share = plugin('Share');
-  if (!Filesystem || !Share) throw new Error('共有機能が使えません');
+  if (!Filesystem || !Share) throw new Error(t('共有機能が使えません'));
   const path = `share/${Date.now()}-${name.replace(/[\\/:*?"<>|]+/g, '_')}`;
   await writeBlob(Filesystem, path, blob);
   const { uri } = await Filesystem.getUri({ directory: 'CACHE', path });

@@ -1,6 +1,7 @@
 // Vlog 書き出し: canvas.captureStream + Web Audio → MediaRecorder（実時間）
 import { addMediaFiles } from '../../db.js';
 import { h, modal, toast, fmtDuration } from '../../ui.js';
+import { t as tr } from '../../i18n.js';
 import { saveOrShare, isNative } from '../../native.js';
 
 const CANDIDATES = [
@@ -30,7 +31,8 @@ export function canExport() {
 }
 
 function safeName(s) {
-  return (String(s || 'vlog').replace(/[\\/:*?"<>|\n\r\t]+/g, '_').trim() || 'vlog').slice(0, 80);
+  const def = tr('旅のムービー');
+  return (String(s || def).replace(/[\\/:*?"<>|\n\r\t]+/g, '_').trim() || def).slice(0, 80);
 }
 
 function fmtSize(n) {
@@ -45,10 +47,10 @@ function fmtSize(n) {
  */
 export function runExport({ player, vlog, tripId, track }) {
   if (!canExport()) {
-    toast('このブラウザは動画の書き出しに対応していません');
+    toast(tr('このブラウザは動画の書き出しに対応していません'));
     return null;
   }
-  if (!player.total) { toast('タイムラインが空です'); return null; }
+  if (!player.total) { toast(tr('タイムラインが空です')); return null; }
 
   let cancelled = false, finished = false, recorder = null, dest = null, stream = null;
 
@@ -56,17 +58,17 @@ export function runExport({ player, vlog, tripId, track }) {
   const bar = h('div.vl-progress-bar');
   const pct = h('strong', '0%');
   const timeTxt = h('span.muted', `0:00 / ${fmtDuration(player.total)}`);
-  const stage = h('p.muted', '準備中…');
+  const stage = h('p.muted', tr('準備中…'));
   const content = h('div.vl-export',
     h('div.vl-progress', bar),
     h('div.vl-export-meta', pct, timeTxt),
     stage,
-    h('p.hint', '書き出しは実際の再生時間と同じだけかかります。完了までこのタブを表示したままお待ちください。'),
+    h('p.hint', tr('書き出しは実際の再生時間と同じだけかかります。完了までこのタブを表示したままお待ちください。')),
   );
   const prog = modal({
-    title: '動画を書き出し中',
+    title: tr('動画を書き出し中'),
     content,
-    actions: [{ label: 'キャンセル', danger: true, onClick: () => { cancel(); } }],
+    actions: [{ label: tr('キャンセル'), danger: true, onClick: () => { cancel(); } }],
     onClose: () => { if (!finished) cancel(); },
   });
 
@@ -86,7 +88,7 @@ export function runExport({ player, vlog, tripId, track }) {
     try { if (recorder && recorder.state !== 'inactive') recorder.stop(); } catch {}
     restore();
     prog.close();
-    toast('書き出しをキャンセルしました');
+    toast(tr('書き出しをキャンセルしました'));
   }
 
   const prevOnEnd = player.onEnd;
@@ -98,7 +100,7 @@ export function runExport({ player, vlog, tripId, track }) {
       player.ensureAudio();
       dest = player.createAudioStream();
       player.setMonitor(false);
-      stage.textContent = '素材を読み込み中…';
+      stage.textContent = tr('素材を読み込み中…');
       await player.ready();
       if (cancelled) return;
       await player.seek(0);
@@ -120,7 +122,7 @@ export function runExport({ player, vlog, tripId, track }) {
       };
       player.onEnd = () => {
         prevOnEnd?.();
-        stage.textContent = 'ファイルを作成中…';
+        stage.textContent = tr('ファイルを作成中…');
         // 最後のフレームを確実に含める
         setTimeout(() => { try { if (recorder && recorder.state !== 'inactive') recorder.stop(); } catch {} }, 350);
       };
@@ -144,10 +146,10 @@ export function runExport({ player, vlog, tripId, track }) {
           player.pause();
           try { if (rec.state !== 'inactive') rec.stop(); } catch {}
           if (queue.length && !chunks.length) {
-            stage.textContent = '別の形式で再試行中…';
+            stage.textContent = tr('別の形式で再試行中…');
             await player.seek(0);
             if (!cancelled) startRec();
-          } else { cancel(); toast('書き出し中にエラーが発生しました', 4000); }
+          } else { cancel(); toast(tr('書き出し中にエラーが発生しました'), 4000); }
         };
         rec.onstop = () => {
           if (cancelled || failed || rec !== recorder) return;
@@ -159,7 +161,7 @@ export function runExport({ player, vlog, tripId, track }) {
         };
         try { rec.start(1000); }
         catch (e) { rec.onerror({ error: e }); return; }
-        stage.textContent = `録画中（${(rec.mimeType || m || 'video/webm').split(';')[0]}）`;
+        stage.textContent = tr('録画中（{format}）', { format: (rec.mimeType || m || 'video/webm').split(';')[0] });
         // 1 フレーム目を描画してから再生開始
         await new Promise((r) => setTimeout(r, 150));
         if (cancelled || failed) return;
@@ -168,7 +170,7 @@ export function runExport({ player, vlog, tripId, track }) {
       await startRec();
     } catch (e) {
       console.error(e);
-      if (!cancelled) { cancel(); toast('書き出しに失敗しました: ' + e.message, 4000); }
+      if (!cancelled) { cancel(); toast(tr('書き出しに失敗しました: {msg}', { msg: e.message }), 4000); }
     }
   })();
 
@@ -185,29 +187,29 @@ export function runExport({ player, vlog, tripId, track }) {
         h('span.chip', fmtDuration(player.total)),
         h('span.chip', `${player.canvas.width}×${player.canvas.height}`),
       ),
-      ext === 'webm' ? h('p.hint', 'このブラウザでは WebM 形式で書き出されます。iPhone などで再生できない場合は、変換アプリをご利用ください。') : null,
+      ext === 'webm' ? h('p.hint', tr('このブラウザでは WebM 形式で書き出されます。iPhone などで再生できない場合は、変換アプリをご利用ください。')) : null,
     );
     let saving = false;
     modal({
-      title: '書き出しが完了しました',
+      title: tr('書き出しが完了しました'),
       content,
       wide: true,
       onClose: () => { video.pause(); setTimeout(() => URL.revokeObjectURL(url), 1000); },
       actions: [
         {
-          label: 'アルバムに保存', onClick: async () => {
+          label: tr('アルバムに保存'), onClick: async () => {
             if (saving) return false;
             saving = true;
             try {
               await addMediaFiles(tripId, [new File([blob], name, { type, lastModified: Date.now() })], { duration: player.total, caption: vlog.title, tags: ['vlog'] });
-              toast('アルバムに保存しました');
-            } catch (e) { console.error(e); toast('保存に失敗しました'); saving = false; }
+              toast(tr('アルバムに保存しました'));
+            } catch (e) { console.error(e); toast(tr('保存に失敗しました')); saving = false; }
             return false;
           },
         },
         {
-          label: isNative() ? '保存・共有' : 'ダウンロード', primary: true, onClick: async () => {
-            try { await saveOrShare(blob, name, { title: vlog.title }); } catch (e) { toast(e.message || '保存できませんでした'); }
+          label: isNative() ? tr('保存・共有') : tr('ダウンロード'), primary: true, onClick: async () => {
+            try { await saveOrShare(blob, name, { title: vlog.title }); } catch (e) { toast(e.message || tr('保存できませんでした')); }
             return false;
           },
         },

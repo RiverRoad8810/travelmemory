@@ -5,7 +5,8 @@
 //   #/trip/:id/book/:bookId  → ビューア（めくる・テーマ切り替え・ページ編集・書き出し）
 // ページ構成は ./book/plan.js、描画は ./book/render.js、PDF は ./book/pdf.js。
 import { db, uid, mediaURL } from '../db.js';
-import { h, icon, modal, toast, confirmDialog, empty, field } from '../ui.js';
+import { h, icon, modal, toast, confirmDialog, empty, field, fmtDate } from '../ui.js';
+import { t, lang } from '../i18n.js';
 import { shareFile, saveOrShare } from '../native.js';
 import { planBook, pageTypesFor, relayout, newPhotoPage, syncContents, checkPhotoDates, PAGE_LABELS, isPhotoPage } from './book/plan.js';
 import { makePdf } from './book/pdf.js';
@@ -24,15 +25,15 @@ const TEXT_FIELDS = {
   cover: ['title', 'subtitle'], contents: ['title'], day: ['title', 'subtitle'], journal: ['text'],
   route: ['title'], summary: ['title'],
 };
-const TEXT_LABEL = { title: '見出し', subtitle: 'サブタイトル', text: '本文' };
-const TEXT_LABEL_BY_TYPE = { cover: { subtitle: '地名' }, day: { title: '見出し（地名など）' } };
+const TEXT_LABEL = { title: t('見出し'), subtitle: t('サブタイトル'), text: t('本文') };
+const TEXT_LABEL_BY_TYPE = { cover: { subtitle: t('地名') }, day: { title: t('見出し（地名など）') } };
 
-const safeName = (s) => String(s || '旅アルバム').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40);
+const safeName = (s) => String(s || t('旅アルバム')).replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40);
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
 
 export default {
   id: 'book',
-  title: '旅アルバム',
+  title: t('旅アルバム'),
   icon: 'album',
 
   async render(root, ctx) {
@@ -61,8 +62,8 @@ export default {
     const renderCtx = (theme, i, count, scale) => ({ theme, trip, mediaById, pageNumber: i + 1, pageCount: count, scale });
 
     // ---- 写真の撮影日と旅の日付が合わないときの注意（タップしたときだけ旅の日付を直す） ----
-    const slash = (d) => d.replace(/-/g, '/');
-    const rangeText = (a, b) => (!a ? '' : a === b ? slash(a) : `${slash(a)}〜${a.slice(0, 4) === b.slice(0, 4) ? slash(b).slice(5) : slash(b)}`);
+    const TILDE = lang === 'ja' ? '〜' : ' – ';
+    const rangeText = (a, b) => (!a ? '' : a === b ? fmtDate(a, 'ymd') : `${fmtDate(a, 'ymd')}${TILDE}${fmtDate(b, a.slice(0, 4) === b.slice(0, 4) ? 'md' : 'ymd')}`);
     const noticeKey = (c) => `tm-bk-date:${tripId}:${c.tripStart}|${c.tripEnd}|${c.photoStart}|${c.photoEnd}`;
     /** 注意カード。合っていれば null。onFixed は旅の日付を直したあとに呼ぶ */
     function dateNotice({ dismissible = false, onFixed } = {}) {
@@ -71,13 +72,13 @@ export default {
       if (dismissible) { try { if (localStorage.getItem(noticeKey(c))) return null; } catch { /* 使えなくても表示する */ } }
       const photos = rangeText(c.photoStart, c.photoEnd);
       const msg = c.noDates
-        ? `旅の日付が入っていません。写真の撮影日（${photos}）を旅の日付にできます`
-        : `写真の撮影日（${photos}）と旅の日付（${rangeText(c.tripStart, c.tripEnd)}）が違います`;
-      const fixBtn = h('button.btn.small', { type: 'button', onclick: fix }, icon('clock', 16), '旅の日付を写真に合わせる');
+        ? t('旅の日付が入っていません。写真の撮影日（{photos}）を旅の日付にできます', { photos })
+        : t('写真の撮影日（{photos}）と旅の日付（{trip}）が違います', { photos, trip: rangeText(c.tripStart, c.tripEnd) });
+      const fixBtn = h('button.btn.small', { type: 'button', onclick: fix }, icon('clock', 16), t('旅の日付を写真に合わせる'));
       const card = h('div.bk-notice', { role: 'status' },
         h('span.bk-notice-icon', icon('warning', 20)),
-        h('div.bk-notice-text', h('strong', msg), h('small.muted', 'アルバムの日付は、いまは写真の撮影日で表示しています。'), h('div.bk-notice-actions', fixBtn)),
-        dismissible ? h('button.icon-btn.bk-notice-close', { type: 'button', 'aria-label': 'この注意を閉じる', title: '閉じる', onclick: () => {
+        h('div.bk-notice-text', h('strong', msg), h('small.muted', t('アルバムの日付は、いまは写真の撮影日で表示しています。')), h('div.bk-notice-actions', fixBtn)),
+        dismissible ? h('button.icon-btn.bk-notice-close', { type: 'button', 'aria-label': t('この注意を閉じる'), title: t('閉じる'), onclick: () => {
           try { localStorage.setItem(noticeKey(c), '1'); } catch { /* 保存できなくても閉じる */ }
           card.remove();
         } }, icon('close', 18)) : null);
@@ -88,9 +89,9 @@ export default {
           await db.put('trips', trip);
           await ctx.refreshTrip();
           card.remove();
-          toast(`旅の日付を ${rangeText(c.photoStart, c.photoEnd)} にしました`);
+          toast(t('旅の日付を {range} にしました', { range: rangeText(c.photoStart, c.photoEnd) }));
           await onFixed?.();
-        } catch (e) { console.error(e); toast('旅の日付を変えられませんでした'); fixBtn.disabled = false; }
+        } catch (e) { console.error(e); toast(t('旅の日付を変えられませんでした')); fixBtn.disabled = false; }
       }
       return card;
     }
@@ -99,7 +100,7 @@ export default {
     if (!sub && books.length) { location.replace(`${base}/book/${books[0].id}`); return () => {}; }
     if (sub && sub !== 'new') {
       const book = books.find((b) => b.id === sub);
-      if (!book) { toast('アルバムが見つかりませんでした'); location.replace(`${base}/works`); return () => {}; }
+      if (!book) { toast(t('アルバムが見つかりませんでした')); location.replace(`${base}/works`); return () => {}; }
       await viewer(book);
     } else {
       await createScreen();
@@ -115,11 +116,11 @@ export default {
     // ================= 作成画面 =================
     async function createScreen() {
       const head = h('div.bk-head',
-        h('a.bk-back', { href: `${base}/works` }, icon('back', 18), '作品'),
-        h('h2.bk-title', '旅アルバムをつくる'));
+        h('a.bk-back', { href: `${base}/works` }, icon('back', 18), t('作品')),
+        h('h2.bk-title', t('旅アルバムをつくる')));
       if (!images.length) {
-        root.replaceChildren(head, empty('album', '写真がまだありません', '旅の写真を追加すると、おしゃれなアルバムを自動で作れます。',
-          h('a.btn.primary', { href: `${base}/album` }, icon('album'), 'アルバムに写真を追加しよう')));
+        root.replaceChildren(head, empty('album', t('写真がまだありません'), t('旅の写真を追加すると、おしゃれなアルバムを自動で作れます。'),
+          h('a.btn.primary', { href: `${base}/album` }, icon('album'), t('アルバムに写真を追加しよう'))));
         return;
       }
       const pages = plan();
@@ -138,24 +139,24 @@ export default {
         for (const c of cards) c.card.setAttribute('aria-pressed', String(c.t.id === id));
       }
       const nPages = pages.length;
-      const go = h('button.btn.primary.bk-make', { type: 'button', onclick: make }, icon('sparkle'), 'アルバムをつくる');
+      const go = h('button.btn.primary.bk-make', { type: 'button', onclick: make }, icon('sparkle'), t('アルバムをつくる'));
       root.replaceChildren(
         head,
         dateNotice({ onFixed: () => { if (!disposed) createScreen(); } }),
-        h('p.bk-lead.muted', `写真${images.length}枚から、${nPages}ページのアルバムを自動で作ります。あとから写真やレイアウトを変えられます。`),
-        h('h3.bk-sub', 'デザインを選ぶ'),
-        h('div.bk-theme-cards', { role: 'group', 'aria-label': 'デザイン' }, cards.map((c) => c.card)),
+        h('p.bk-lead.muted', t('写真{n}枚から、{pages}ページのアルバムを自動で作ります。あとから写真やレイアウトを変えられます。', { n: images.length, pages: nPages })),
+        h('h3.bk-sub', t('デザインを選ぶ')),
+        h('div.bk-theme-cards', { role: 'group', 'aria-label': t('デザイン') }, cards.map((c) => c.card)),
         h('div.bk-make-row', go),
       );
       async function make() {
         go.disabled = true;
         try {
           const now = new Date().toISOString();
-          const book = { id: uid(), tripId, title: trip.title || '旅アルバム', theme, pages: plan(), createdAt: now, updatedAt: now };
+          const book = { id: uid(), tripId, title: trip.title || t('旅アルバム'), theme, pages: plan(), createdAt: now, updatedAt: now };
           await db.put('books', book);
           location.replace(`${base}/book/${book.id}`);
         } catch (e) {
-          console.error(e); toast('アルバムを作れませんでした'); go.disabled = false;
+          console.error(e); toast(t('アルバムを作れませんでした')); go.disabled = false;
         }
       }
       // 表紙の見本を順に描く
@@ -185,34 +186,34 @@ export default {
       const saveNow = () => {
         clearTimeout(saveTimer); saveTimer = null;
         book.updatedAt = new Date().toISOString();
-        return db.put('books', book).catch((e) => { console.error(e); toast('保存できませんでした'); });
+        return db.put('books', book).catch((e) => { console.error(e); toast(t('保存できませんでした')); });
       };
       const scheduleSave = () => { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, SAVE_DELAY); };
       cleanups.push(() => { if (saveTimer) saveNow(); });
 
       // ---- 画面 ----
       const titleEl = h('h2.bk-title', book.title);
-      const themeChips = h('div.bk-chips', { role: 'radiogroup', 'aria-label': 'デザイン' }, R.THEMES.map((t) =>
+      const themeChips = h('div.bk-chips', { role: 'radiogroup', 'aria-label': t('デザイン') }, R.THEMES.map((t) =>
         h('button.bk-chip', { type: 'button', role: 'radio', 'aria-checked': String(t.id === book.theme), dataset: { theme: t.id }, onclick: () => setTheme(t.id) }, t.name)));
-      const strip = h('div.bk-strip', { tabindex: '0', 'aria-label': 'アルバムのページ', 'aria-roledescription': 'カルーセル' });
+      const strip = h('div.bk-strip', { tabindex: '0', 'aria-label': t('アルバムのページ'), 'aria-roledescription': t('カルーセル') });
       const count = h('span.bk-count', { 'aria-live': 'polite' });
-      const prevBtn = h('button.icon-btn.bk-nav-btn', { type: 'button', 'aria-label': '前のページ', onclick: () => goTo(current - 1) }, icon('back', 22));
-      const nextBtn = h('button.icon-btn.bk-nav-btn', { type: 'button', 'aria-label': '次のページ', onclick: () => goTo(current + 1) }, icon('forward', 22));
+      const prevBtn = h('button.icon-btn.bk-nav-btn', { type: 'button', 'aria-label': t('前のページ'), onclick: () => goTo(current - 1) }, icon('back', 22));
+      const nextBtn = h('button.icon-btn.bk-nav-btn', { type: 'button', 'aria-label': t('次のページ'), onclick: () => goTo(current + 1) }, icon('forward', 22));
       root.replaceChildren(
         h('div.bk-head',
-          h('a.bk-back', { href: `${base}/works` }, icon('back', 18), '作品'),
+          h('a.bk-back', { href: `${base}/works` }, icon('back', 18), t('作品')),
           titleEl,
-          h('button.icon-btn.bk-more', { type: 'button', 'aria-label': 'アルバムのメニュー', title: 'メニュー', onclick: bookMenu }, icon('more', 22))),
+          h('button.icon-btn.bk-more', { type: 'button', 'aria-label': t('アルバムのメニュー'), title: t('メニュー'), onclick: bookMenu }, icon('more', 22))),
         dateNotice({ dismissible: true, onFixed: afterDateFix }),
         themeChips,
         h('div.bk-stage', strip,
           h('div.bk-nav', prevBtn, count, nextBtn)),
         h('div.bk-actions',
-          h('button.btn', { type: 'button', onclick: () => openEditor(current) }, icon('edit'), 'このページを編集'),
-          h('button.btn.primary', { type: 'button', onclick: sendCurrent }, icon('share'), '画像で送る')),
+          h('button.btn', { type: 'button', onclick: () => openEditor(current) }, icon('edit'), t('このページを編集')),
+          h('button.btn.primary', { type: 'button', onclick: sendCurrent }, icon('share'), t('画像で送る'))),
         h('div.bk-actions.bk-actions-sub',
-          h('button.btn.small', { type: 'button', onclick: saveAll }, icon('download', 16), 'すべての画像を保存'),
-          h('button.btn.small', { type: 'button', onclick: savePdf }, icon('download', 16), 'PDF で保存')),
+          h('button.btn.small', { type: 'button', onclick: saveAll }, icon('download', 16), t('すべての画像を保存')),
+          h('button.btn.small', { type: 'button', onclick: savePdf }, icon('download', 16), t('PDF で保存'))),
       );
 
       // ---- スライド ----
@@ -227,7 +228,7 @@ export default {
         io.disconnect();
         slides = book.pages.map((p, i) => {
           const canvas = h('canvas.bk-canvas', { width: 108, height: 135, 'aria-hidden': 'true' });
-          const el = h('div.bk-slide', { role: 'group', 'aria-label': `${i + 1} / ${book.pages.length}ページ: ${PAGE_LABELS[p.type] || ''}` }, h('div.bk-paper.skeleton', canvas));
+          const el = h('div.bk-slide', { role: 'group', 'aria-label': t('{n} / {total}ページ: {label}', { n: i + 1, total: book.pages.length, label: PAGE_LABELS[p.type] || '' }) }, h('div.bk-paper.skeleton', canvas));
           io.observe(el);
           return { el, canvas, level: 0, near: Math.abs(i - current) <= 1 };
         });
@@ -322,18 +323,18 @@ export default {
         const m = openModal({
           title: book.title,
           content: h('div.menu-list',
-            item('edit', '名前を変える', null, rename),
-            item('sparkle', '作り直す', '今の写真からページを組み直します', regenerate),
-            item('trash', 'アルバムを削除', '写真は残ります', removeBook, '.bk-danger')),
+            item('edit', t('名前を変える'), null, rename),
+            item('sparkle', t('作り直す'), t('今の写真からページを組み直します'), regenerate),
+            item('trash', t('アルバムを削除'), t('写真は残ります'), removeBook, '.bk-danger')),
         });
       }
       function rename() {
         const inp = h('input', { type: 'text', value: book.title, maxLength: 60 });
         openModal({
-          title: '名前を変える', content: field('アルバムの名前', inp),
-          actions: [{ label: 'キャンセル' }, {
-            label: '変更する', primary: true, onClick: () => {
-              book.title = inp.value.trim() || trip.title || '旅アルバム';
+          title: t('名前を変える'), content: field(t('アルバムの名前'), inp),
+          actions: [{ label: t('キャンセル') }, {
+            label: t('変更する'), primary: true, onClick: () => {
+              book.title = inp.value.trim() || trip.title || t('旅アルバム');
               titleEl.textContent = book.title; saveNow();
             },
           }],
@@ -342,9 +343,9 @@ export default {
       /** 旅の日付を直したあと: 作り直すか聞く。作り直さないなら表紙・裏表紙の期間だけ更新して描き直す */
       async function afterDateFix() {
         if (disposed) return;
-        if (await confirmDialog('アルバムを作り直しますか？ 新しい日付でページを組み直します（手で変えた内容は元に戻ります）。', { okLabel: '作り直す', danger: false })) {
+        if (await confirmDialog(t('アルバムを作り直しますか？ 新しい日付でページを組み直します（手で変えた内容は元に戻ります）。'), { okLabel: t('作り直す'), danger: false })) {
           book.pages = plan(); current = 0;
-          await saveNow(); buildStrip(); toast('作り直しました');
+          await saveNow(); buildStrip(); toast(t('作り直しました'));
           return;
         }
         const range = checkPhotoDates({ trip, media }).range;
@@ -352,15 +353,15 @@ export default {
         await saveNow(); invalidateAll(); pump();
       }
       async function regenerate() {
-        if (!(await confirmDialog('アルバムを作り直しますか？ 手で変えたページの内容は元に戻ります。', { okLabel: '作り直す' }))) return;
+        if (!(await confirmDialog(t('アルバムを作り直しますか？ 手で変えたページの内容は元に戻ります。'), { okLabel: t('作り直す') }))) return;
         book.pages = plan(); current = 0;
-        await saveNow(); buildStrip(); toast('作り直しました');
+        await saveNow(); buildStrip(); toast(t('作り直しました'));
       }
       async function removeBook() {
-        if (!(await confirmDialog(`アルバム「${book.title}」を削除しますか？（写真は残ります）`))) return;
+        if (!(await confirmDialog(t('アルバム「{title}」を削除しますか？（写真は残ります）', { title: book.title })))) return;
         clearTimeout(saveTimer); saveTimer = null;
         await db.delete('books', book.id);
-        toast('削除しました');
+        toast(t('削除しました'));
         location.replace(`${base}/works`);
       }
 
@@ -374,17 +375,17 @@ export default {
         try {
           const blob = await pageBlob(current, { type: 'image/jpeg', quality: 0.92, scale: 1 });
           const r = await shareFile(blob, `${fileBase()}-${String(current + 1).padStart(2, '0')}.jpg`, { title: book.title });
-          if (r === 'saved') toast('画像を保存しました');
-        } catch (e) { console.error(e); toast('画像を作れませんでした'); }
+          if (r === 'saved') toast(t('画像を保存しました'));
+        } catch (e) { console.error(e); toast(t('画像を作れませんでした')); }
       }
       /** 進み具合の表示。戻り値の cancelled() で中止を確認 */
       function progress(title) {
         let stop = false;
         const bar = h('div.bk-progress-bar');
-        const label = h('p.bk-progress-label', '準備しています…');
+        const label = h('p.bk-progress-label', t('準備しています…'));
         const m = openModal({
           title, content: h('div.bk-progress', h('div.bk-progress-track', bar), label),
-          actions: [{ label: '中止', onClick: () => { stop = true; } }],
+          actions: [{ label: t('中止'), onClick: () => { stop = true; } }],
           onClose: () => { stop = true; },
         });
         return {
@@ -395,36 +396,36 @@ export default {
       }
       async function saveAll() {
         const n = book.pages.length;
-        const pr = progress('すべての画像を保存');
+        const pr = progress(t('すべての画像を保存'));
         try {
           for (let i = 0; i < n; i++) {
-            if (pr.cancelled()) { toast('中止しました'); return; }
-            pr.set(i, n, `${i + 1} / ${n} ページ目を保存しています`);
+            if (pr.cancelled()) { toast(t('中止しました')); return; }
+            pr.set(i, n, t('{n} / {total} ページ目を保存しています', { n: i + 1, total: n }));
             const blob = await pageBlob(i, { type: 'image/jpeg', quality: 0.92, scale: 1 });
-            if (pr.cancelled()) { toast('中止しました'); return; }
+            if (pr.cancelled()) { toast(t('中止しました')); return; }
             await saveOrShare(blob, `${fileBase()}-${String(i + 1).padStart(2, '0')}.jpg`, { title: book.title });
           }
-          pr.set(n, n); pr.close(); toast(`${n}枚の画像を保存しました`);
-        } catch (e) { console.error(e); pr.close(); toast('保存できませんでした'); }
+          pr.set(n, n); pr.close(); toast(t('{n}枚の画像を保存しました', { n }));
+        } catch (e) { console.error(e); pr.close(); toast(t('保存できませんでした')); }
       }
       async function savePdf() {
         const n = book.pages.length;
-        const pr = progress('PDF で保存');
+        const pr = progress(t('PDF で保存'));
         try {
           const blobs = [];
           for (let i = 0; i < n; i++) {
-            if (pr.cancelled()) { toast('中止しました'); return; }
-            pr.set(i, n + 1, `${i + 1} / ${n} ページ目を作っています`);
+            if (pr.cancelled()) { toast(t('中止しました')); return; }
+            pr.set(i, n + 1, t('{n} / {total} ページ目を作っています', { n: i + 1, total: n }));
             blobs.push(await pageBlob(i, { type: 'image/jpeg', quality: 0.88, scale: 1 }));
           }
-          if (pr.cancelled()) { toast('中止しました'); return; }
-          pr.set(n, n + 1, 'PDF にまとめています');
+          if (pr.cancelled()) { toast(t('中止しました')); return; }
+          pr.set(n, n + 1, t('PDF にまとめています'));
           const pdf = await makePdf(blobs, { widthPt: 576, heightPt: 720, title: book.title });
-          if (pr.cancelled()) { toast('中止しました'); return; }
+          if (pr.cancelled()) { toast(t('中止しました')); return; }
           pr.close();
           await saveOrShare(pdf, `${fileBase()}.pdf`, { title: book.title });
-          toast('PDF を保存しました');
-        } catch (e) { console.error(e); pr.close(); toast('PDF を作れませんでした'); }
+          toast(t('PDF を保存しました'));
+        } catch (e) { console.error(e); pr.close(); toast(t('PDF を作れませんでした')); }
       }
 
       // ---- ページ編集 ----
@@ -470,24 +471,24 @@ export default {
           // レイアウト
           const layouts = pageTypesFor(p);
           if (layouts.length) {
-            sections.push(h('section.bk-ed-sec', h('h4', 'レイアウト'),
+            sections.push(h('section.bk-ed-sec', h('h4', t('レイアウト')),
               h('div.bk-ed-chips', layouts.map((l) => h('button.bk-chip', {
                 type: 'button', 'aria-pressed': String(l.current),
                 onclick: () => {
                   if (l.current) return;
                   const fill = l.needs ? candidatesNear(p).slice(0, l.needs) : [];
-                  if (l.needs && fill.length < l.needs) { toast('写真が足りません'); return; }
+                  if (l.needs && fill.length < l.needs) { toast(t('写真が足りません')); return; }
                   book.pages[i] = relayout(p, l.type, l.variant, { fill });
                   refresh(); draw();
                 },
-              }, l.label, l.needs ? h('small', `+${l.needs}枚`) : null)))));
+              }, l.label, l.needs ? h('small', t('+{n}枚', { n: l.needs })) : null)))));
           }
           // 写真
           const max = MAX_PHOTOS[p.type] || 0;
           if (max) {
             const tiles = (p.mediaIds || []).map((id, k) => photoTile(p, id, k));
-            sections.push(h('section.bk-ed-sec', h('h4', '写真'),
-              tiles.length ? h('p.hint', '写真の見せたい場所をタップ（ドラッグ）すると、切り抜く位置が変わります。') : null,
+            sections.push(h('section.bk-ed-sec', h('h4', t('写真')),
+              tiles.length ? h('p.hint', t('写真の見せたい場所をタップ（ドラッグ）すると、切り抜く位置が変わります。')) : null,
               h('div.bk-ed-photos', tiles),
               (p.mediaIds || []).length < max && !isPhotoPage(p)
                 ? h('button.btn.small', { type: 'button', onclick: async () => {
@@ -496,32 +497,32 @@ export default {
                   p.mediaIds = [...(p.mediaIds || []), id];
                   const md = mediaById.get(id); if (md?.caption?.trim()) p.captions = { ...(p.captions || {}), [id]: md.caption.trim() };
                   refresh(); draw();
-                } }, icon('plus', 16), '写真を追加')
+                } }, icon('plus', 16), t('写真を追加'))
                 : null));
           }
           // 文字
           const fields = TEXT_FIELDS[p.type] || [];
           if (fields.length) {
-            sections.push(h('section.bk-ed-sec', h('h4', '文字'), fields.map((k) => {
+            sections.push(h('section.bk-ed-sec', h('h4', t('文字')), fields.map((k) => {
               const ctl = k === 'text'
                 ? h('textarea', { rows: 4, value: p[k] || '', maxLength: 400 })
                 : h('input', { type: 'text', value: p[k] || '', maxLength: 60 });
               ctl.addEventListener('input', () => { p[k] = ctl.value; refresh(); });
-              return field(TEXT_LABEL_BY_TYPE[p.type]?.[k] || TEXT_LABEL[k], ctl, k === 'title' && !p[k] ? '空欄ならデザインの標準の見出しになります' : null);
+              return field(TEXT_LABEL_BY_TYPE[p.type]?.[k] || TEXT_LABEL[k], ctl, k === 'title' && !p[k] ? t('空欄ならデザインの標準の見出しになります') : null);
             })));
           }
           // ページの操作
           const fixed = p.type === 'cover' || p.type === 'back';
           const canUp = !fixed && i > 1, canDown = !fixed && i < book.pages.length - 2;
-          sections.push(h('section.bk-ed-sec', h('h4', 'ページ'),
+          sections.push(h('section.bk-ed-sec', h('h4', t('ページ')),
             h('div.bk-ed-ops',
-              h('button.btn.small', { type: 'button', disabled: !canUp, onclick: () => move(-1) }, icon('back', 16), '前へ'),
-              h('button.btn.small', { type: 'button', disabled: !canDown, onclick: () => move(1) }, '後ろへ', icon('forward', 16)),
-              h('button.btn.small', { type: 'button', disabled: p.type === 'back', onclick: addAfter }, icon('plus', 16), 'このあとに写真ページを追加'),
-              h('button.btn.small.danger', { type: 'button', disabled: fixed, onclick: removePage }, icon('trash', 16), 'このページを削除'))));
+              h('button.btn.small', { type: 'button', disabled: !canUp, onclick: () => move(-1) }, icon('back', 16), t('前へ@@並び')),
+              h('button.btn.small', { type: 'button', disabled: !canDown, onclick: () => move(1) }, t('後ろへ'), icon('forward', 16)),
+              h('button.btn.small', { type: 'button', disabled: p.type === 'back', onclick: addAfter }, icon('plus', 16), t('このあとに写真ページを追加')),
+              h('button.btn.small.danger', { type: 'button', disabled: fixed, onclick: removePage }, icon('trash', 16), t('このページを削除')))));
           body.replaceChildren(
             h('div.bk-ed-top', h('div.bk-ed-preview', preview),
-              h('div.bk-ed-info', h('strong', PAGE_LABELS[p.type] || ''), h('small.muted', `${i + 1} / ${book.pages.length} ページ`))),
+              h('div.bk-ed-info', h('strong', PAGE_LABELS[p.type] || ''), h('small.muted', t('{n} / {total} ページ', { n: i + 1, total: book.pages.length })))),
             ...sections);
         }
 
@@ -532,14 +533,14 @@ export default {
           const dot = h('span.bk-focus-dot', { style: { left: `${fx * 100}%`, top: `${fy * 100}%` } });
           const img = h('img', { src: md ? mediaURL(md, 'thumb') : '', alt: md?.caption || '', draggable: false });
           const box = h('div.bk-focus', { style: { aspectRatio: String(r), maxWidth: `${Math.round(180 * r)}px` }, role: 'slider', tabindex: '0',
-            'aria-label': '切り抜く位置', 'aria-valuetext': `横 ${Math.round(fx * 100)}%・縦 ${Math.round(fy * 100)}%` }, img, dot);
+            'aria-label': t('切り抜く位置'), 'aria-valuetext': t('横 {x}%・縦 {y}%', { x: Math.round(fx * 100), y: Math.round(fy * 100) }) }, img, dot);
           const setFocus = (e) => {
             const rect = box.getBoundingClientRect();
             const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
             const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
             p.focus = { ...(p.focus || {}), [id]: [Math.round(x * 100) / 100, Math.round(y * 100) / 100] };
             dot.style.left = `${x * 100}%`; dot.style.top = `${y * 100}%`;
-            box.setAttribute('aria-valuetext', `横 ${Math.round(x * 100)}%・縦 ${Math.round(y * 100)}%`);
+            box.setAttribute('aria-valuetext', t('横 {x}%・縦 {y}%', { x: Math.round(x * 100), y: Math.round(y * 100) }));
           };
           box.addEventListener('pointerdown', (e) => { box.setPointerCapture(e.pointerId); setFocus(e); });
           box.addEventListener('pointermove', (e) => { if (box.hasPointerCapture(e.pointerId)) setFocus(e); });
@@ -554,7 +555,7 @@ export default {
             dot.style.left = `${x * 100}%`; dot.style.top = `${y * 100}%`;
             refresh();
           });
-          const cap = h('input', { type: 'text', value: p.captions?.[id] || '', maxLength: 40, placeholder: 'ひとこと（なくても大丈夫）' });
+          const cap = h('input', { type: 'text', value: p.captions?.[id] || '', maxLength: 40, placeholder: t('ひとこと（なくても大丈夫）') });
           cap.addEventListener('input', () => {
             const caps = { ...(p.captions || {}) };
             if (cap.value.trim()) caps[id] = cap.value; else delete caps[id];
@@ -564,7 +565,7 @@ export default {
           return h('div.bk-ed-photo',
             box,
             h('div.bk-ed-photo-side',
-              field(`写真 ${k + 1} のひとこと`, cap),
+              field(t('写真 {n} のひとこと', { n: k + 1 }), cap),
               h('div.bk-ed-photo-ops',
                 h('button.btn.small', { type: 'button', onclick: async () => {
                   const nid = await pickPhoto(p, id);
@@ -579,11 +580,11 @@ export default {
                   p.captions = caps;
                   if (p.focus) { const f = { ...p.focus }; if (j < 0) delete f[id]; p.focus = f; }
                   refresh(); draw();
-                } }, icon('album', 16), '入れ替え'),
+                } }, icon('album', 16), t('入れ替え')),
                 canRemove ? h('button.btn.small', { type: 'button', onclick: () => {
                   p.mediaIds = p.mediaIds.filter((x) => x !== id);
                   refresh(); draw();
-                } }, icon('close', 16), '外す') : null)));
+                } }, icon('close', 16), t('外す')) : null)));
         }
 
         function move(d) {
@@ -596,7 +597,7 @@ export default {
         }
         async function addAfter() {
           const p = book.pages[i];
-          const id = await pickPhoto({ mediaIds: [], day: p.day }, null, '追加する写真を選ぶ');
+          const id = await pickPhoto({ mediaIds: [], day: p.day }, null, t('追加する写真を選ぶ'));
           if (!id) return;
           const np = newPhotoPage([mediaById.get(id)], { day: p.day, dayIndex: p.dayIndex });
           const at = Math.min(i + 1, book.pages.length - 1); // 裏表紙より前
@@ -604,21 +605,21 @@ export default {
           current = at;
           changed(at, { structure: true });
           reopen(at);
-          toast('ページを追加しました');
+          toast(t('ページを追加しました'));
         }
         async function removePage() {
-          if (!(await confirmDialog('このページを削除しますか？（写真は残ります）'))) return;
+          if (!(await confirmDialog(t('このページを削除しますか？（写真は残ります）')))) return;
           book.pages.splice(i, 1);
           current = Math.min(i, book.pages.length - 1);
           m?.close();
           changed(current, { structure: true });
-          toast('ページを削除しました');
+          toast(t('ページを削除しました'));
         }
 
         draw();
         m = openModal({
-          title: 'ページを編集', content: body, wide: true,
-          actions: [{ label: '完了', primary: true }],
+          title: t('ページを編集'), content: body, wide: true,
+          actions: [{ label: t('完了'), primary: true }],
           onClose: () => { clearTimeout(previewTimer); previewGen++; },
         });
         m.el.classList.add('bk-ed-modal');
@@ -631,13 +632,13 @@ export default {
       }
 
       /** 旅の写真から 1 枚選ぶ（Promise<id | null>） */
-      function pickPhoto(page, replacing = null, title = '写真を選ぶ') {
+      function pickPhoto(page, replacing = null, title = t('写真を選ぶ@@1枚')) {
         return new Promise((resolve) => {
           let picked = null;
           const grid = h('div.bk-pick', images.map((md) => {
             const on = (page.mediaIds || []).includes(md.id);
             return h('button.bk-pick-item', {
-              type: 'button', 'aria-pressed': String(md.id === replacing), 'aria-label': md.caption || md.name || '写真',
+              type: 'button', 'aria-pressed': String(md.id === replacing), 'aria-label': md.caption || md.name || t('写真'),
               onclick: () => { picked = md.id; pm.close(); },
             }, h('img', { src: mediaURL(md, 'thumb'), alt: '', loading: 'lazy' }), on ? h('span.bk-pick-on', icon('check', 14)) : null);
           }));

@@ -3,6 +3,9 @@
    レイアウト: スマホは下部に浮かぶピル型タブ、PC は上部タブ。 */
 @font-face { font-family: "M PLUS Rounded 1c"; font-weight: 500; font-display: swap; src: url("../fonts/MPLUSRounded1c-500.woff2") format("woff2"); }
 @font-face { font-family: "M PLUS Rounded 1c"; font-weight: 800; font-display: swap; src: url("../fonts/MPLUSRounded1c-800.woff2") format("woff2"); }
+/* 中国語・韓国語の表示用: 同梱の丸ゴシック（日本語の字形）は英数字だけに使い、漢字・ハングルは端末の中国語/韓国語フォントで表示する */
+@font-face { font-family: "TM Rounded Latin"; font-weight: 500; font-display: swap; src: url("../fonts/MPLUSRounded1c-500.woff2") format("woff2"); unicode-range: U+0000-024F, U+2000-206F, U+20AC, U+2122; }
+@font-face { font-family: "TM Rounded Latin"; font-weight: 800; font-display: swap; src: url("../fonts/MPLUSRounded1c-800.woff2") format("woff2"); unicode-range: U+0000-024F, U+2000-206F, U+20AC, U+2122; }
 
 :root {
   --bg: #fff6ea;            /* クリーム */
@@ -30,6 +33,9 @@
   --font: "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", system-ui, sans-serif;
   color-scheme: light;
 }
+:root:lang(zh-Hant) { --font: "TM Rounded Latin", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", "Noto Sans CJK TC", system-ui, sans-serif; }
+:root:lang(zh-Hans) { --font: "TM Rounded Latin", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", system-ui, sans-serif; }
+:root:lang(ko) { --font: "TM Rounded Latin", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", system-ui, sans-serif; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #1b1730; --surface: #262040; --surface-2: #312a52; --text: #f5f1ff; --muted: #aaa3c7; --border: #3b3462; --ink-line: #0f0c1f;
@@ -233,3 +239,8 @@ textarea { resize: vertical; }
 .share-opt:has(input:checked) { border-color: var(--ink-line); background: var(--sun-2); }
 .share-opt span { display: flex; flex-direction: column; min-width: 0; }
 .share-opt small { font-size: 12px; }
+/* ---- 多言語: 英語などの長い文言で崩れないように ---- */
+.trip-info .chip, .restore-list .chip { flex-shrink: 0; white-space: nowrap; }
+.restore-list strong { min-width: 0; overflow-wrap: anywhere; }
+.modal-foot .btn { white-space: normal; text-align: center; }
+.hero h1, .notice-text, .welcome-text { overflow-wrap: break-word; }

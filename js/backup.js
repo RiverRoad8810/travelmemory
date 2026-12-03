@@ -4,6 +4,7 @@
 //   データ中の Blob は { __blob: index } に置き換える（media.blob/thumb、vlog.bgm、show.settings.bgmBlob など）
 import { db, STORES } from './db.js';
 import { saveOrShare } from './native.js';
+import { t as tr } from './i18n.js';
 
 const MAGIC = 'TMB1';
 // 保存対象のストアは db.js の STORES を使う（ストアを増やしてもバックアップ漏れが起きない）
@@ -42,14 +43,14 @@ export async function exportTrips(tripIds, opts = {}) {
 /** バックアップファイルを解析して中身を返す（まだ保存しない） */
 export async function readBackup(file) {
   const head = new Uint8Array(await file.slice(0, 8).arrayBuffer());
-  if (new TextDecoder().decode(head.slice(0, 4)) !== MAGIC) throw new Error('TravelMemory のバックアップファイルではありません');
+  if (new TextDecoder().decode(head.slice(0, 4)) !== MAGIC) throw new Error(tr('TravelMemory のバックアップファイルではありません'));
   const hlen = new DataView(head.buffer).getUint32(4, true);
   const meta = JSON.parse(new TextDecoder().decode(await file.slice(8, 8 + hlen).arrayBuffer()));
-  if (meta.app !== 'TravelMemory' || meta.format !== 1) throw new Error('対応していない形式のバックアップです');
+  if (meta.app !== 'TravelMemory' || meta.format !== 1) throw new Error(tr('対応していない形式のバックアップです'));
   // Blob を元に戻す（ファイルの一部を参照するだけなので大きくてもメモリを食わない）
   let off = 8 + hlen;
   const blobs = meta.blobs.map(({ size, type }) => { const b = file.slice(off, off + size, type); off += size; return b; });
-  if (off > file.size) throw new Error('バックアップファイルが途中で切れています');
+  if (off > file.size) throw new Error(tr('バックアップファイルが途中で切れています'));
   const revive = (v) => {
     if (Array.isArray(v)) return v.map(revive);
     if (v && typeof v === 'object') {
@@ -105,7 +106,7 @@ async function materialize(v) {
 }
 
 /** Blob をファイルとして保存（ブラウザはダウンロード、アプリは共有メニュー） */
-export const saveFile = (blob, name) => saveOrShare(blob, name, { title: 'TravelMemory のバックアップ' });
+export const saveFile = (blob, name) => saveOrShare(blob, name, { title: tr('TravelMemory のバックアップ') });
 
 export function backupName(label) {
   const d = new Date();

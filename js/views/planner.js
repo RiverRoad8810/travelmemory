@@ -1,28 +1,31 @@
 // 旅行計画ビュー: 日程表 / 予算 / 持ち物リスト
 import { db } from '../db.js';
 import { h, icon, modal, field, formData, confirmDialog, toast, empty, fmtDate, tripDays, ymd, yen } from '../ui.js';
+import { t } from '../i18n.js';
 import {
   totalJPY, CARD_W, PAL, CARD_CAT, CARD_FOOTER_H, cardFont, cardFontsReady, cardCanvas, popBox, pill, cardIcon, tint,
   fitText, wrapText, cardBackdrop, cardDecor, cardFooter, canvasToPNG, safeName, previewShare,
 } from './money.js';
 
-/** カテゴリ定義（slug は CSS 変数 --pl-cat-<slug> に対応） */
+/** カテゴリ定義（slug は CSS 変数 --pl-cat-<slug> に対応）。key は保存値（日本語のまま）で、表示は t(c.key)
+ *  動的キー: '観光' '食事' '移動' '宿泊' '買い物' 'その他'（辞書 locales/<言語>/plan.js に登録済み） */
 const CATS = [
-  { key: '観光', slug: 'sight', icon: 'camera' },
-  { key: '食事', slug: 'food', icon: 'food' },
-  { key: '移動', slug: 'move', icon: 'train' },
-  { key: '宿泊', slug: 'stay', icon: 'bed' },
-  { key: '買い物', slug: 'shop', icon: 'bag' },
-  { key: 'その他', slug: 'other', icon: 'tag' },
+  { key: '観光', slug: 'sight', icon: 'camera' }, // i18n-ok
+  { key: '食事', slug: 'food', icon: 'food' }, // i18n-ok
+  { key: '移動', slug: 'move', icon: 'train' }, // i18n-ok
+  { key: '宿泊', slug: 'stay', icon: 'bed' }, // i18n-ok
+  { key: '買い物', slug: 'shop', icon: 'bag' }, // i18n-ok
+  { key: 'その他', slug: 'other', icon: 'tag' }, // i18n-ok
 ];
 const catOf = (name) => CATS.find((c) => c.key === name) || CATS[CATS.length - 1];
 /** カテゴリ色のタイルに SVG アイコンを載せたもの（.pl-cat-<slug> で --cat を設定） */
 const catTile = (c, cls = '') => h(`span.pl-tile.pl-cat-${c.slug}${cls}`, { 'aria-hidden': 'true' }, icon(c.icon, cls ? 15 : 18));
 
+/** 定番の持ち物（追加した時点の表示言語で保存する） */
 const PACK_TEMPLATE = [
-  'パスポート/身分証', '財布', '現金', 'クレジットカード', 'スマホ', 'スマホ充電器', 'モバイルバッテリー',
-  '着替え', '下着・靴下', 'パジャマ', '洗面用具', 'タオル', '常備薬', '保険証', '眼鏡・コンタクト',
-  '折りたたみ傘', 'エコバッグ', 'チケット・予約確認書',
+  t('パスポート/身分証'), t('財布'), t('現金'), t('クレジットカード'), t('スマホ'), t('スマホ充電器'), t('モバイルバッテリー'),
+  t('着替え'), t('下着・靴下'), t('パジャマ'), t('洗面用具'), t('タオル'), t('常備薬'), t('保険証'), t('眼鏡・コンタクト'),
+  t('折りたたみ傘'), t('エコバッグ'), t('チケット・予約確認書'),
 ];
 
 const NO_TIME = '￿';
@@ -59,16 +62,20 @@ const SH_BOTTOM = CARD_FOOTER_H + 24;
 
 function shioriDates(trip, days) {
   if (!trip.startDate) return '';
-  const y = trip.startDate.slice(0, 4);
-  const end = trip.endDate && trip.endDate !== trip.startDate ? ` 〜 ${fmtDate(trip.endDate)}` : '';
+  const year = trip.startDate.slice(0, 4);
+  const range = trip.endDate && trip.endDate !== trip.startDate
+    ? t('{start} 〜 {end}', { start: fmtDate(trip.startDate), end: fmtDate(trip.endDate) })
+    : fmtDate(trip.startDate);
   const n = days.length;
-  return `${y}年 ${fmtDate(trip.startDate)}${end}・${n > 1 ? `${n - 1}泊${n}日` : '日帰り'}`;
+  return n > 1
+    ? t('{year}年 {range}・{nights}泊{days}日', { year, range, nights: n - 1, days: n })
+    : t('{year}年 {range}・日帰り', { year, range });
 }
 
 /** 1 ページ目の見出し */
 function shioriHeader(mg, trip, days) {
   mg.font = cardFont(800, 76);
-  const titleLines = wrapText(mg, trip.title || '旅', CARD_W - SH_P - 300, 3);
+  const titleLines = wrapText(mg, trip.title || t('旅'), CARD_W - SH_P - 300, 3);
   mg.font = cardFont(500, 36);
   const destLines = trip.destination ? wrapText(mg, trip.destination, SH_IW - 56, 2) : [];
   const dates = shioriDates(trip, days);
@@ -78,7 +85,7 @@ function shioriHeader(mg, trip, days) {
     draw(g, y) {
       cardDecor(g, CARD_W);
       y += 64;
-      pill(g, '旅のしおり', SH_P, y);
+      pill(g, t('旅のしおり'), SH_P, y);
       y += 60 + 36;
       g.fillStyle = PAL.text; g.font = cardFont(800, 76);
       for (const l of titleLines) { g.fillText(l, SH_P, y + 76); y += 96; }
@@ -103,10 +110,10 @@ function shioriSubHeader(trip) {
     h: 64 + 60 + 24 + 64 + 28,
     draw(g, y, page, pages) {
       y += 64;
-      pill(g, `旅のしおり（${page}/${pages}）`, SH_P, y);
+      pill(g, t('旅のしおり（{page}/{pages}）', { page, pages }), SH_P, y);
       y += 60 + 24;
       g.fillStyle = PAL.text; g.font = cardFont(800, 52);
-      g.fillText(fitText(g, trip.title || '旅', SH_IW), SH_P, y + 52);
+      g.fillText(fitText(g, trip.title || t('旅'), SH_IW), SH_P, y + 52);
     },
   };
 }
@@ -128,7 +135,7 @@ function shioriDay(mg, b) {
       const w = pill(g, b.label, SH_P, y, { fill: PAL.sun, color: PAL.ink, size: 34 });
       if (b.sub && !b.undated) {
         g.font = cardFont(800, 38); g.fillStyle = PAL.text; g.textBaseline = 'middle';
-        g.fillText(b.sub, SH_P + w + 20, y + 31);
+        g.fillText(fitText(g, b.sub, SH_IW - w - 20), SH_P + w + 20, y + 31);
         g.textBaseline = 'alphabetic';
       }
       y += 60 + 24;
@@ -175,9 +182,9 @@ function shioriPacking(mg, packing) {
   return {
     h: 60 + 24 + cardH + 8 + 44,
     draw(g, y) {
-      const w = pill(g, '持ち物', SH_P, y, { fill: PAL.sky, color: '#ffffff', size: 34 });
+      const w = pill(g, t('持ち物'), SH_P, y, { fill: PAL.sky, color: '#ffffff', size: 34 });
       g.font = cardFont(800, 32); g.fillStyle = PAL.muted; g.textBaseline = 'middle';
-      g.fillText(`準備OK ${checked} / ${items.length}`, SH_P + w + 20, y + 31);
+      g.fillText(fitText(g, t('準備OK {checked} / {total}', { checked, total: items.length }), SH_IW - w - 20), SH_P + w + 20, y + 31);
       g.textBaseline = 'alphabetic';
       y += 60 + 24;
       popBox(g, SH_P, y, SH_IW, cardH);
@@ -192,7 +199,7 @@ function shioriPacking(mg, packing) {
       });
       if (more) {
         g.font = cardFont(500, 28); g.fillStyle = PAL.muted;
-        g.fillText(`ほか ${more} 件`, SH_P + 32, y + 20 + nRows * 60 + 34);
+        g.fillText(t('ほか {n} 件', { n: more }), SH_P + 32, y + 20 + nRows * 60 + 34);
       }
     },
   };
@@ -238,7 +245,7 @@ export async function drawShiori({ trip, days, buckets, packing = [] }) {
 
 export default {
   id: 'plan',
-  title: '計画',
+  title: t('計画'),
   icon: 'plan',
 
   async render(root, ctx) {
@@ -265,19 +272,19 @@ export default {
     const packBar = h('div.pl-bar', h('div.pl-bar-fill'));
     const packList = h('ul.pl-pack-list');
     const packInput = h('input', {
-      type: 'text', placeholder: '持ち物を追加（Enter）', maxLength: 60, 'aria-label': '持ち物を追加',
+      type: 'text', placeholder: t('持ち物を追加（Enter）'), maxLength: 60, 'aria-label': t('持ち物を追加'),
       onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addPack(); } },
     });
     const packFoot = h('div.pl-pack-foot');
 
     // 画面の主役ボタン（予定がまだ無いときは空状態のボタンだけを出す）
-    const addBtn = h('button.btn.primary', { onclick: () => editItem(null, defaultDate()) }, icon('plus'), '予定を追加');
-    const shareBtn = h('button.btn.small.pl-share-btn', { onclick: () => shareShiori() }, icon('share', 14), 'しおりを画像で送る');
+    const addBtn = h('button.btn.primary', { onclick: () => editItem(null, defaultDate()) }, icon('plus'), t('予定を追加'));
+    const shareBtn = h('button.btn.small.pl-share-btn', { onclick: () => shareShiori() }, icon('share', 14), t('しおりを画像で送る'));
 
     root.append(h('div.pl-layout',
       h('div.pl-main',
         h('div.section-head',
-          h('div.pl-head-title', h('h2', '日程表'), itinSummary),
+          h('div.pl-head-title', h('h2', t('日程表')), itinSummary),
           h('div.toolbar.pl-head-tools', shareBtn, addBtn),
         ),
         itinEl,
@@ -285,10 +292,10 @@ export default {
       h('aside.pl-side',
         budgetEl,
         h('section.card.pl-card.pl-packing',
-          h('div.pl-card-head', h('h3', '持ち物リスト'), packCount),
+          h('div.pl-card-head', h('h3', t('持ち物リスト')), packCount),
           packBar,
           h('div.pl-pack-add', packInput,
-            h('button.btn.pl-add-btn', { onclick: () => addPack(), 'aria-label': '持ち物を追加', title: '追加' }, icon('plus'))),
+            h('button.btn.pl-add-btn', { onclick: () => addPack(), 'aria-label': t('持ち物を追加'), title: t('追加') }, icon('plus'))),
           packList,
           packFoot,
         ),
@@ -302,8 +309,8 @@ export default {
     }
 
     function buckets() {
-      const list = days.map((d, i) => ({ date: d, label: `${i + 1}日目`, sub: fmtDate(d), items: [] }));
-      const undated = { date: '', label: '日付未定', sub: days.length ? '期間外・日付未定の予定' : '', items: [], undated: true };
+      const list = days.map((d, i) => ({ date: d, label: t('{n}日目', { n: i + 1 }), sub: fmtDate(d), items: [] }));
+      const undated = { date: '', label: t('日付未定'), sub: days.length ? t('期間外・日付未定の予定') : '', items: [], undated: true };
       for (const p of plans) (list.find((b) => b.date === p.date) || undated).items.push(p);
       if (!days.length || undated.items.length) list.push(undated);
       for (const b of list) b.items.sort(sortItems);
@@ -312,13 +319,13 @@ export default {
 
     function renderItinerary() {
       const done = plans.filter((p) => p.done).length;
-      itinSummary.textContent = plans.length ? `${plans.length}件・完了 ${done}` : '';
+      itinSummary.textContent = plans.length ? t('{n}件・完了 {done}', { n: plans.length, done }) : '';
       addBtn.hidden = !plans.length;
       shareBtn.hidden = !plans.length;
       if (!plans.length) {
         itinEl.replaceChildren(h('div.pl-empty',
-          empty('plan', '最初の予定を追加しよう', '行きたい場所や予約の時間を入れておくと、日ごとの日程表になります。',
-            h('button.btn.primary', { onclick: () => editItem(null, defaultDate()) }, icon('plus'), '最初の予定を追加'))));
+          empty('plan', t('最初の予定を追加しよう'), t('行きたい場所や予約の時間を入れておくと、日ごとの日程表になります。'),
+            h('button.btn.primary', { onclick: () => editItem(null, defaultDate()) }, icon('plus'), t('最初の予定を追加')))));
         return;
       }
       itinEl.replaceChildren(...buckets().map(renderDay));
@@ -333,16 +340,16 @@ export default {
           h('div.pl-day-title',
             h('strong', b.label),
             b.sub ? h('span.muted', b.sub) : null,
-            isToday ? h('span.chip.accent', '今日') : null,
+            isToday ? h('span.chip.accent', t('今日')) : null,
           ),
           subtotal ? h('span.pl-day-cost', yen(subtotal)) : null,
         ),
         b.items.length
           ? h('ul.pl-items', b.items.map(renderItem))
-          : h('button.pl-day-empty', { onclick: () => editItem(null, b.date) }, icon('plus', 16), 'この日の予定を追加'),
+          : h('button.pl-day-empty', { onclick: () => editItem(null, b.date) }, icon('plus', 16), t('この日の予定を追加')),
         route ? h('div.pl-route',
-          h('a.pl-route-link', { href: route, target: '_blank', rel: 'noopener noreferrer' }, icon('map', 16), 'ルートを地図で見る'),
-          h('span.hint', '時刻順・電車などで Google マップを開きます')) : null,
+          h('a.pl-route-link', { href: route, target: '_blank', rel: 'noopener noreferrer' }, icon('map', 16), t('ルートを地図で見る')),
+          h('span.hint', t('時刻順・電車などで Google マップを開きます'))) : null,
       );
     }
 
@@ -353,21 +360,21 @@ export default {
       return h(`li.pl-item.pl-cat-${c.slug}` + (p.done ? '.done' : ''),
         // 行のどこをタップしても編集（チェック・地図リンクは除く）
         { onclick: (e) => { if (!e.target.closest('a, .pl-check')) open(); } },
-        h('label.pl-check', { title: '完了' },
+        h('label.pl-check', { title: t('完了') },
           h('input', {
-            type: 'checkbox', checked: !!p.done, 'aria-label': `${p.title} を完了にする`,
+            type: 'checkbox', checked: !!p.done, 'aria-label': t('{title} を完了にする', { title: p.title }),
             onchange: (e) => toggleDone(p, e.target.checked),
           })),
         h('div.pl-time' + (p.time ? '' : '.none'), p.time || '--:--'),
-        h('span.pl-tile-wrap', { title: c.key }, catTile(c)),
+        h('span.pl-tile-wrap', { title: t(c.key) }, catTile(c)),
         h('div.pl-body', {
-          role: 'button', tabIndex: 0, 'aria-label': `${c.key}「${p.title}」を編集`,
+          role: 'button', tabIndex: 0, 'aria-label': t('{cat}「{title}」を編集', { cat: t(c.key), title: p.title }),
           onkeydown: (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); open(); } },
         },
           h('strong.pl-title', p.title),
           (p.place || hasCost) ? h('div.pl-meta',
             p.place ? h('span.pl-place', icon('map', 14), h('span', p.place)) : null,
-            p.place ? h('a.pl-maplink', { href: mapURL(p.place), target: '_blank', rel: 'noopener noreferrer' }, '地図で見る') : null,
+            p.place ? h('a.pl-maplink', { href: mapURL(p.place), target: '_blank', rel: 'noopener noreferrer' }, t('地図で見る')) : null,
             hasCost ? h('span.pl-cost', yen(p.cost)) : null,
           ) : null,
           p.memo ? h('p.pl-memo', p.memo) : null,
@@ -407,22 +414,22 @@ export default {
     }
 
     async function removeItem(p) {
-      if (!(await confirmDialog(`「${p.title}」を削除しますか？`))) return false;
+      if (!(await confirmDialog(t('「{title}」を削除しますか？', { title: p.title })))) return false;
       await db.delete('plans', p.id);
       plans = plans.filter((x) => x.id !== p.id);
       rerenderPlans();
-      toast('削除しました');
+      toast(t('削除しました'));
       return true;
     }
 
     function editItem(item, presetDate = '') {
       const it = item || {};
       // カテゴリ: アイコン + ラベルのチップ（値は hidden input に入れて formData で読む）
-      const catInput = h('input', { type: 'hidden', name: 'category', value: catOf(it.category || '観光').key });
+      const catInput = h('input', { type: 'hidden', name: 'category', value: catOf(it.category || '観光').key }); // i18n-ok
       const catChips = CATS.map((c) => h(`button.pl-cat-chip.pl-cat-${c.slug}`, {
         type: 'button', role: 'radio', dataset: { key: c.key },
         onclick: () => { catInput.value = c.key; syncCats(); },
-      }, catTile(c, '.sm'), c.key));
+      }, catTile(c, '.sm'), t(c.key)));
       const syncCats = () => catChips.forEach((b) => {
         const on = b.dataset.key === catInput.value;
         b.classList.toggle('on', on);
@@ -435,8 +442,8 @@ export default {
       if (item) {
         const group = () => plans.filter((x) => (x.date || '') === (it.date || '') && (x.time || '') === (it.time || '')).sort(sortItems);
         if (group().length > 1) {
-          const upB = h('button.btn.small', { type: 'button', onclick: () => step(-1) }, icon('up', 14), '上へ');
-          const downB = h('button.btn.small', { type: 'button', onclick: () => step(1) }, icon('down', 14), '下へ');
+          const upB = h('button.btn.small', { type: 'button', onclick: () => step(-1) }, icon('up', 14), t('上へ'));
+          const downB = h('button.btn.small', { type: 'button', onclick: () => step(1) }, icon('down', 14), t('下へ'));
           const sync = () => {
             const g = group(); const i = g.findIndex((x) => x.id === item.id);
             upB.disabled = i <= 0; downB.disabled = i < 0 || i >= g.length - 1;
@@ -444,41 +451,41 @@ export default {
           const step = async (dir) => { const g = group(); await move(g, g.findIndex((x) => x.id === item.id), dir); sync(); };
           sync();
           orderCtl = h('div.field.pl-order',
-            h('span.field-label', '並び順'),
+            h('span.field-label', t('並び順')),
             h('div.pl-order-btns', upB, downB),
-            h('small.hint', it.time ? `同じ時刻（${it.time}）の予定の中で並べ替えます` : '時刻のない予定の中で並べ替えます'));
+            h('small.hint', it.time ? t('同じ時刻（{time}）の予定の中で並べ替えます', { time: it.time }) : t('時刻のない予定の中で並べ替えます')));
         }
       }
 
       let dateCtl = null;
       const curDate = item ? (it.date || '') : (presetDate || '');
       if (days.length) {
-        const opts = days.map((d, i) => [d, `${i + 1}日目 ${fmtDate(d)}`]);
-        if (curDate && !days.includes(curDate)) opts.push([curDate, `${fmtDate(curDate)}（期間外）`]);
-        opts.push(['', '日付未定']);
+        const opts = days.map((d, i) => [d, t('{n}日目 {date}', { n: i + 1, date: fmtDate(d) })]);
+        if (curDate && !days.includes(curDate)) opts.push([curDate, t('{date}（期間外）', { date: fmtDate(curDate) })]);
+        opts.push(['', t('日付未定')]);
         dateCtl = h('select', { name: 'date' }, opts.map(([v, l]) => h('option', { value: v }, l)));
         dateCtl.value = curDate;
       }
 
       const form = h('div.form.pl-form',
-        field('タイトル', h('input', { type: 'text', name: 'title', value: it.title || '', placeholder: '例: 清水寺を参拝', maxLength: 100 })),
+        field(t('タイトル'), h('input', { type: 'text', name: 'title', value: it.title || '', placeholder: t('例: 清水寺を参拝'), maxLength: 100 })),
         h('div.row',
-          dateCtl ? field('日付', dateCtl) : null,
-          field('時刻', h('input', { type: 'time', name: 'time', value: it.time || '' })),
+          dateCtl ? field(t('日付'), dateCtl) : null,
+          field(t('時刻'), h('input', { type: 'time', name: 'time', value: it.time || '' })),
         ),
-        field('場所', h('input', { type: 'text', name: 'place', value: it.place || '', placeholder: '例: 清水寺' }),
-          '入力すると「地図で見る」リンクが表示されます'),
-        h('div.field', h('span.field-label', 'カテゴリ'),
-          h('div.pl-cat-chips', { role: 'radiogroup', 'aria-label': 'カテゴリ' }, catChips), catInput),
-        field('費用（円）', h('input', { type: 'number', name: 'cost', value: it.cost ?? '', min: 0, step: 100, inputMode: 'numeric', placeholder: '0' })),
-        field('メモ', h('textarea', { name: 'memo', rows: 3, value: it.memo || '', placeholder: '予約番号・持ち物・注意点など' })),
+        field(t('場所'), h('input', { type: 'text', name: 'place', value: it.place || '', placeholder: t('例: 清水寺') }),
+          t('入力すると「地図で見る」リンクが表示されます')),
+        h('div.field', h('span.field-label', t('カテゴリ')),
+          h('div.pl-cat-chips', { role: 'radiogroup', 'aria-label': t('カテゴリ') }, catChips), catInput),
+        field(t('費用（円）'), h('input', { type: 'number', name: 'cost', value: it.cost ?? '', min: 0, step: 100, inputMode: 'numeric', placeholder: '0' })),
+        field(t('メモ'), h('textarea', { name: 'memo', rows: 3, value: it.memo || '', placeholder: t('予約番号・持ち物・注意点など') })),
         orderCtl,
       );
 
       const save = async () => {
         const d = formData(form);
         const title = (d.title || '').trim();
-        if (!title) { toast('タイトルを入力してください'); return false; }
+        if (!title) { toast(t('タイトルを入力してください')); return false; }
         const date = dateCtl ? d.date : curDate;
         const cost = d.cost == null || isNaN(d.cost) ? null : Math.max(0, Math.round(d.cost));
         const obj = {
@@ -490,14 +497,14 @@ export default {
         await db.put('plans', obj);
         upsertPlan(obj);
         rerenderPlans();
-        toast(item ? '保存しました' : '予定を追加しました');
+        toast(item ? t('保存しました') : t('予定を追加しました'));
       };
 
       const actions = [];
-      if (item) actions.push({ label: '削除', danger: true, onClick: () => removeItem(item) });
-      actions.push({ label: 'キャンセル' }, { label: item ? '保存' : '追加', primary: true, onClick: save });
+      if (item) actions.push({ label: t('削除'), danger: true, onClick: () => removeItem(item) });
+      actions.push({ label: t('キャンセル') }, { label: item ? t('保存') : t('追加'), primary: true, onClick: save });
 
-      const m = openModal({ title: item ? '予定を編集' : '予定を追加', content: form, actions });
+      const m = openModal({ title: item ? t('予定を編集') : t('予定を追加'), content: form, actions });
       // タイトル欄で Enter → 保存
       form.querySelector('input[name=title]').addEventListener('keydown', async (e) => {
         if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if ((await save()) !== false) m.close(); }
@@ -521,50 +528,51 @@ export default {
       budgetEl.classList.toggle('over', over);
       budgetEl.replaceChildren(
         h('div.pl-card-head',
-          h('h3', '予算'),
-          hasBudget ? h('button.icon-btn.pl-icon-btn', { onclick: editBudget, 'aria-label': '予算を変更', title: '予算を変更' }, icon('edit', 16)) : null,
+          h('h3', t('予算')),
+          hasBudget ? h('button.icon-btn.pl-icon-btn', { onclick: editBudget, 'aria-label': t('予算を変更'), title: t('予算を変更') }, icon('edit', 16)) : null,
         ),
         h('div.pl-budget-figures',
-          h('div', h('small.muted', '予定の合計'), h('strong.pl-big', yen(total))),
-          h('div.pl-right', h('small.muted', '予算'), h('strong', hasBudget ? yen(budget) : '未設定')),
+          h('div', h('small.muted', t('予定の合計')), h('strong.pl-big', yen(total))),
+          h('div.pl-right', h('small.muted', t('予算')), h('strong', hasBudget ? yen(budget) : t('未設定'))),
         ),
         // 実績（お金タブの支出合計）→ お金タブへ
         h('button.mn-plan-actual' + (hasBudget && actual > budget ? '.over' : ''), { onclick: () => ctx.navigate(`#/trip/${tripId}/money`) },
-          icon('wallet', 16), '実績（使ったお金）', h('strong', yen(actual)), icon('forward', 14)),
+          icon('wallet', 16), t('実績（使ったお金）'), h('strong', yen(actual)), icon('forward', 14)),
         hasBudget ? h('div.pl-bar' + (over ? '.over' : ''), { role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.min(100, pct) },
           h('div.pl-bar-fill', { style: { width: Math.min(100, pct) + '%' } })) : null,
         hasBudget
           ? h('p.pl-budget-status' + (over ? '.over' : ''),
-            over ? [icon('warning', 15), `予算を ${yen(total - budget)} オーバーしています（${pct}%）`] : `残り ${yen(budget - total)}（${pct}% 使用予定）`)
-          : h('button.btn.small', { onclick: editBudget }, icon('plus', 14), '予算を設定'),
-        doneCost ? h('p.pl-done-cost.muted', `完了済みの支出: ${yen(doneCost)}`) : null,
+            over ? [icon('warning', 15), t('予算を {amount} オーバーしています（{pct}%）', { amount: yen(total - budget), pct })]
+              : t('残り {amount}（{pct}% 使用予定）', { amount: yen(budget - total), pct }))
+          : h('button.btn.small', { onclick: editBudget }, icon('plus', 14), t('予算を設定')),
+        doneCost ? h('p.pl-done-cost.muted', t('完了済みの支出: {amount}', { amount: yen(doneCost) })) : null,
         byCat.length
           ? h('ul.pl-breakdown', byCat.map(({ c, sum }) => h(`li.pl-cat-${c.slug}`,
-            h('div.pl-bd-row', h('span.pl-bd-name', catTile(c, '.sm'), c.key), h('span.pl-bd-sum', yen(sum))),
+            h('div.pl-bd-row', h('span.pl-bd-name', catTile(c, '.sm'), t(c.key)), h('span.pl-bd-sum', yen(sum))),
             h('div.pl-bd-bar', h('div', { style: { width: (total ? (sum / total) * 100 : 0) + '%' } })),
           )))
-          : h('p.muted.pl-note', '予定に費用を入力すると、カテゴリ別の内訳が表示されます。'),
+          : h('p.muted.pl-note', t('予定に費用を入力すると、カテゴリ別の内訳が表示されます。')),
       );
     }
 
     function editBudget() {
       const form = h('div.form',
-        field('予算（円）', h('input', { type: 'number', name: 'budget', value: trip.budget ?? '', min: 0, step: 1000, inputMode: 'numeric', placeholder: '例: 80000' }),
-          '空欄にすると予算なしになります'),
+        field(t('予算（円）'), h('input', { type: 'number', name: 'budget', value: trip.budget ?? '', min: 0, step: 1000, inputMode: 'numeric', placeholder: t('例: 80000') }),
+          t('空欄にすると予算なしになります')),
       );
       openModal({
-        title: '予算を設定', content: form,
+        title: t('予算を設定'), content: form,
         actions: [
-          { label: 'キャンセル' },
+          { label: t('キャンセル') },
           {
-            label: '保存', primary: true, onClick: async () => {
+            label: t('保存'), primary: true, onClick: async () => {
               const { budget } = formData(form);
               const value = budget == null || isNaN(budget) ? null : Math.max(0, Math.round(budget));
               const saved = await db.put('trips', { ...trip, budget: value });
               Object.assign(trip, saved);
               await ctx.refreshTrip?.();
               if (alive) renderBudget();
-              toast('予算を保存しました');
+              toast(t('予算を保存しました'));
             },
           },
         ],
@@ -586,16 +594,16 @@ export default {
           h('label',
             h('input', { type: 'checkbox', checked: !!p.checked, onchange: (e) => togglePack(p, e.target.checked) }),
             h('span', p.text)),
-          h('button.icon-btn.pl-del', { onclick: () => removePack(p), 'aria-label': `${p.text} を削除`, title: '削除' }, icon('close', 16)),
+          h('button.icon-btn.pl-del', { onclick: () => removePack(p), 'aria-label': t('{name} を削除', { name: p.text }), title: t('削除') }, icon('close', 16)),
         ))
         : [h('li.pl-pack-empty',
-          h('p.muted', '持ち物リストはまだ空です。定番の持ち物をまとめて入れてから、いらないものを消すのがかんたん。'),
-          h('button.btn.small', { onclick: addTemplate }, icon('plus', 14), '定番の持ち物を追加'))]));
+          h('p.muted', t('持ち物リストはまだ空です。定番の持ち物をまとめて入れてから、いらないものを消すのがかんたん。')),
+          h('button.btn.small', { onclick: addTemplate }, icon('plus', 14), t('定番の持ち物を追加')))]));
 
       packFoot.hidden = !total;
       packFoot.replaceChildren(
-        total ? h('button.btn.small', { onclick: addTemplate }, icon('plus', 14), '定番の持ち物を追加') : null,
-        checked ? h('button.btn.small.danger', { onclick: clearChecked }, icon('trash', 14), 'チェック済みを削除') : null,
+        total ? h('button.btn.small', { onclick: addTemplate }, icon('plus', 14), t('定番の持ち物を追加')) : null,
+        checked ? h('button.btn.small.danger', { onclick: clearChecked }, icon('trash', 14), t('チェック済みを削除')) : null,
       );
     }
 
@@ -605,7 +613,7 @@ export default {
     async function addPack() {
       const text = packInput.value.trim();
       if (!text) return;
-      if (packing.some((p) => norm(p.text) === norm(text))) { toast('すでにリストにあります'); return; }
+      if (packing.some((p) => norm(p.text) === norm(text))) { toast(t('すでにリストにあります')); return; }
       packInput.value = '';
       const obj = await db.put('packing', { tripId, text, checked: false, order: nextPackOrder() });
       packing.push(obj);
@@ -627,17 +635,17 @@ export default {
 
     async function addTemplate() {
       const have = new Set(packing.map((p) => norm(p.text)));
-      const add = PACK_TEMPLATE.filter((t) => !have.has(norm(t)));
-      if (!add.length) { toast('テンプレートの持ち物はすべて追加済みです'); return; }
+      const add = PACK_TEMPLATE.filter((x) => !have.has(norm(x)));
+      if (!add.length) { toast(t('テンプレートの持ち物はすべて追加済みです')); return; }
       let order = nextPackOrder();
       for (const text of add) packing.push(await db.put('packing', { tripId, text, checked: false, order: order++ }));
       if (alive) renderPacking();
-      toast(`${add.length}件追加しました`);
+      toast(t('{n}件追加しました', { n: add.length }));
     }
 
     async function clearChecked() {
       const targets = packing.filter((p) => p.checked);
-      if (!(await confirmDialog(`チェック済みの ${targets.length} 件を削除しますか？`))) return;
+      if (!(await confirmDialog(t('チェック済みの {n} 件を削除しますか？', { n: targets.length })))) return;
       for (const p of targets) await db.delete('packing', p.id);
       packing = packing.filter((p) => !p.checked);
       if (alive) renderPacking();
@@ -653,12 +661,12 @@ export default {
         const blobs = await drawShiori({ trip, days, buckets: buckets(), packing });
         if (!alive) return;
         previewShare(openModal, {
-          title: 'しおりを画像で送る', blobs, fileBase: `しおり-${safeName(trip.title)}`,
-          shareTitle: `${trip.title || '旅'} のしおり`,
-          hint: '写真は使わず文字だけの画像です。位置情報は含まれません。',
+          title: t('しおりを画像で送る'), blobs, fileBase: t('しおり-{name}', { name: safeName(trip.title) }),
+          shareTitle: t('{title} のしおり', { title: trip.title || t('旅') }),
+          hint: t('写真は使わず文字だけの画像です。位置情報は含まれません。'),
         });
       } catch {
-        toast('画像を作れませんでした');
+        toast(t('画像を作れませんでした'));
       } finally { sharing = false; shareBtn.disabled = false; }
     }
 

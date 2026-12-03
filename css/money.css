@@ -74,7 +74,7 @@
 /* ---- 集計 ---- */
 .mn-summary.over { border-color: color-mix(in srgb, var(--danger) 50%, var(--border)); }
 .mn-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.mn-stats .stat { min-width: 0; padding: 8px 10px; }
+.mn-stats .stat { min-width: 0; padding: 8px 10px; overflow-wrap: anywhere; }
 .mn-stats .stat b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.01em; }
 .mn-stats .stat.mn-over { background: color-mix(in srgb, var(--danger) 16%, var(--surface)); color: var(--danger); }
 .mn-bar-row { display: flex; flex-direction: column; gap: 4px; }
@@ -110,7 +110,7 @@
 .mn-conv:empty { display: none; }
 .mn-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .mn-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 5px 12px; border-radius: 999px; border: 2px solid var(--border); background: var(--surface);
-  color: var(--text); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; white-space: nowrap; }
+  color: var(--text); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; max-width: 100%; text-align: left; overflow-wrap: anywhere; }
 .mn-chip:hover { background: var(--surface-2); }
 .mn-chip.on { background: var(--sun-2); color: var(--sun-text); border-color: var(--ink-line); }
 .mn-chip.mn-cat-chip { padding-left: 6px; }
@@ -133,7 +133,7 @@
 .mn-empty .btn { margin-top: 6px; min-height: 44px; }
 .mn-day { background: var(--surface); border: 2px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
 .mn-day.today { border-color: var(--accent); }
-.mn-day-head { display: flex; align-items: center; gap: 8px; padding: 9px 16px; background: var(--surface-2); }
+.mn-day-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; padding: 9px 16px; background: var(--surface-2); }
 .mn-day.today .mn-day-head { background: var(--accent-2); }
 .mn-day-head strong { font-size: 14px; }
 .mn-day-total { margin-left: auto; font-weight: 800; font-size: 14px; }

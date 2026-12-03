@@ -1,6 +1,8 @@
 // 旅アルバム: 1 ページ（1080×1350）を canvas に描くレンダラー。
 // テーマ（film / magazine / pop）ごとのレイアウトと、和文組版（禁則・縦書き・字間）を自前で持つ。
 import { getSpec, FONT_FACES } from './themes.js';
+import { t as tt, lang, locale, cjkFallback, fmtNum } from '../../i18n.js'; // t はローカル変数名と重なるので tt
+import { fmtDate } from '../../ui.js';
 
 export const PAGE_W = 1080, PAGE_H = 1350;
 
@@ -10,6 +12,21 @@ const HEAD_Y = 62;   // 柱（ランニングヘッド）のベースライン �
 const FOLIO_Y = 1292; // ノンブルのベースライン ※下マージン内
 const ASC = 0.86;    // 和文の字面上端（ベースラインからの比率）
 
+// ---- 表示言語ごとの組版
+// 縦書きは日本語・中国語のみ。英語・韓国語は横書きにして、改行は単語の区切りで行う
+const VERT = lang === 'ja' || lang === 'zh-Hant' || lang === 'zh-Hans';
+const WORDS = lang === 'en' || lang === 'ko';
+/** 字間の倍率（欧文・ハングルは和文ほど字間を空けない） */
+const TRK = lang === 'en' ? 0.35 : lang === 'ko' ? 0.5 : 1;
+// 中国語・韓国語では同梱の日本語フォントを英数字だけに使い（unicode-range で別名登録）、
+// 漢字・ハングルは端末の中国語・韓国語フォントで描く（日本の字形・欠字を避ける）
+const LATIN_ONLY = lang === 'zh-Hant' || lang === 'zh-Hans' || lang === 'ko';
+const LATIN_RANGE = 'U+0000-024F, U+02B0-02FF, U+2000-206F, U+20A0-20CF, U+2100-214F, U+2190-21FF';
+const famOf = (f) => (LATIN_ONLY ? `${f.family} TM Latin` : f.family);
+const SERIF_EN = 'Georgia, "Times New Roman"';
+/** 読み込みが終わらなくても描画を止めない */
+const within = (p, ms = 6000) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
+
 // ============================================================ フォント・テクスチャ
 const faceLoads = new Map();
 function ensureFace(key) {
@@ -17,15 +34,18 @@ function ensureFace(key) {
   const f = FONT_FACES[key];
   const p = (async () => {
     try {
-      const has = [...document.fonts].some((ff) => ff.family.replace(/["']/g, '') === f.family
+      const fam = famOf(f);
+      const has = [...document.fonts].some((ff) => ff.family.replace(/["']/g, '') === fam
         && String(ff.weight) === String(f.weight) && ff.status !== 'error');
       if (!has) {
         const url = new URL(`../../../fonts/${f.file}`, import.meta.url);
-        const face = new FontFace(f.family, `url("${url.href}") format("woff2")`, { weight: String(f.weight), style: 'normal' });
+        const desc = { weight: String(f.weight), style: 'normal' };
+        if (LATIN_ONLY) desc.unicodeRange = LATIN_RANGE;
+        const face = new FontFace(fam, `url("${url.href}") format("woff2")`, desc);
         document.fonts.add(face);
-        await face.load();
+        await within(face.load());
       }
-      await document.fonts.load(`${f.weight} 32px "${f.family}"`, '旅あA1');
+      await within(document.fonts.load(`${f.weight} 32px "${fam}"`, LATIN_ONLY || lang === 'en' ? 'Aa1' : '旅あA1')); // i18n-ok（フォントの見本）
     } catch (e) { console.warn('[book] font', f.family, e); }
   })();
   faceLoads.set(key, p);
@@ -144,7 +164,10 @@ function rgba(hex, a) {
 }
 function setFont(R, role, size) {
   const r = R.T[role], f = FONT_FACES[r.face];
-  R.g.font = `${f.weight} ${size}px "${f.family}", ${r.fallback}`;
+  const kind = r.fallback === 'serif' ? 'serif' : 'sans';
+  // 日本語: 同梱フォント / 英語: 同梱フォントの欧文 → システムのセリフ / 中国語・韓国語: 同梱の英数字 → 端末の明朝・ゴシック
+  const extra = lang === 'en' ? (kind === 'serif' ? ', ' + SERIF_EN : '') : cjkFallback(kind);
+  R.g.font = `${f.weight} ${size}px "${famOf(f)}"${extra}, ${r.fallback}`;
 }
 function rrect(g, x, y, w, h, r) {
   r = Math.min(r, w / 2, h / 2);
@@ -192,13 +215,16 @@ function text(g, s, x, y, tr = 0, align = 'left') {
 }
 
 // ---- 和文の行分割（禁則つき）
-const NO_START = new Set([...'、。，．,.!?！？)）]］}｝」』】〕〉》〙ーｰ－・:;：；…‥ゝゞヽヾ々〻ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ〜～%％']);
-const NO_END = new Set([...'(（[［{｛「『【〔〈《〘']);
+const NO_START = new Set([...'、。，．,.!?！？)）]］}｝」』】〕〉》〙ーｰ－・:;：；…‥ゝゞヽヾ々〻ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ〜～%％']); // i18n-ok（組版用の文字表 / 保存データのカテゴリ）
+const NO_END = new Set([...'(（[［{｛「『【〔〈《〘']); // i18n-ok（組版用の文字表 / 保存データのカテゴリ）
 const HANG = new Set([...'、。，．,.']);
 const isSpace = (t) => /^\s+$/.test(t) && t !== '\n';
 
 function tokenize(s) {
-  return String(s ?? '').replace(/\r/g, '').match(/[A-Za-z0-9][A-Za-z0-9'’.,:\-/&%]*|\n|[^\S\n]+|./gu) || [];
+  s = String(s ?? '').replace(/\r/g, '');
+  // 英語・韓国語: 空白で区切った語を 1 単位にする（かな・漢字だけは 1 文字ずつ）。長すぎる語は wrap() が文字で割る
+  if (WORDS) return s.match(/[^\s぀-ヿ㐀-鿿豈-﫿]+|\n|[^\S\n]+|./gu) || [];
+  return s.match(/[A-Za-z0-9][A-Za-z0-9'’.,:\-/&%]*|\n|[^\S\n]+|./gu) || [];
 }
 function wrap(g, s, maxW, tr = 0) {
   const lines = [];
@@ -268,6 +294,7 @@ function balance(g, s, maxW, tr, n, fn = wrap) {
  */
 function fit(R, role, s, { max, min, maxW, maxLines = 1, track = 0, step = 2, bal = false }) {
   const g = R.g, fn = bal ? wrapPhrase : wrap;
+  track *= TRK;
   for (let size = max; size >= min; size -= step) {
     setFont(R, role, size);
     const tr = track * size;
@@ -280,18 +307,34 @@ function fit(R, role, s, { max, min, maxW, maxLines = 1, track = 0, step = 2, ba
 }
 function lines1(R, role, size, s, maxW, track = 0, maxLines = 1) {
   setFont(R, role, size);
-  const tr = track * size;
+  const tr = track * TRK * size;
   return { size, tr, lines: clampLines(R.g, wrap(R.g, s, maxW, tr), maxLines, maxW, tr) };
 }
+/** 1 行に収める: 幅に入らなければ 0.8 倍まで縮め、それでも入らなければ末尾を「…」にする。{ size, s } を返す */
+function fitLine(R, role, size, s, maxW, trackEm = 0) {
+  s = String(s ?? '');
+  const min = Math.max(12, Math.round(size * 0.8));
+  let sz = size;
+  setFont(R, role, sz);
+  while (maxW && sz > min && tw(R.g, s, sz * trackEm) > maxW) { sz -= 1; setFont(R, role, sz); }
+  if (maxW && tw(R.g, s, sz * trackEm) > maxW) {
+    const a = Array.from(s);
+    while (a.length && tw(R.g, a.join('') + '…', sz * trackEm) > maxW) a.pop();
+    s = a.join('').trimEnd() + '…';
+  }
+  return { size: sz, s };
+}
+/** 区切り（日本語は中黒） */
+const DOT = lang === 'ja' ? '  ・  ' : '  ·  '; // i18n-ok
 function drawLines(R, t, x, y, lh, align = 'left') {
   t.lines.forEach((ln, i) => text(R.g, ln, x, y + i * lh, t.tr, align));
   return y + (t.lines.length - 1) * lh; // 最終行のベースライン
 }
 
 // ---- 縦書き（1 文字ずつ上から下へ）
-const V_ROT = new Set([...'ー－―—–-…‥〜～()（）[]［］{}｛｝「」『』【】〔〕〈〉《》<>＜＞=＝:：;；|｜→←']);
+const V_ROT = new Set([...'ー－―—–-…‥〜～()（）[]［］{}｛｝「」『』【】〔〕〈〉《》<>＜＞=＝:：;；|｜→←']); // i18n-ok（組版用の文字表 / 保存データのカテゴリ）
 const V_PUNCT = new Set([...'、。，．']);
-const V_SMALL = new Set([...'ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ']);
+const V_SMALL = new Set([...'ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ']); // i18n-ok（組版用の文字表 / 保存データのカテゴリ）
 function vTextHeight(s, size, tr) {
   let h = 0;
   for (const ch of s) h += (/\s/.test(ch) ? size * 0.5 : size) + tr;
@@ -328,7 +371,7 @@ const ICON_D = {
   bag: 'M5 7h14l-1 14H6zM9 10V6a3 3 0 0 1 6 0v4',
   tag: 'M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01',
 };
-const CAT_ICON = { '観光': 'camera', '食事': 'food', '移動': 'train', '宿泊': 'bed', '買い物': 'bag', 'その他': 'tag',
+const CAT_ICON = { '観光': 'camera', '食事': 'food', '移動': 'train', '宿泊': 'bed', '買い物': 'bag', 'その他': 'tag', // i18n-ok（組版用の文字表 / 保存データのカテゴリ）
   sight: 'camera', food: 'food', move: 'train', stay: 'bed', shop: 'bag', other: 'tag' };
 const iconPaths = {};
 function drawIcon(g, cat, x, y, size, color, lw = 1.7) {
@@ -344,13 +387,17 @@ function drawIcon(g, cat, x, y, size, color, lw = 1.7) {
 
 // ============================================================ データ整形
 const WD_EN = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
-const MOODS = { best: '最高', fun: '楽しい', relax: 'のんびり', yum: 'おいしい', wow: '感動', tired: 'つかれた', sad: 'さみしい' };
+/** 日付ラベルの曜日（日本語・英語は英字の大文字 = デザイン、中国語・韓国語は表示言語の短い曜日） */
+const WD_FMT = new Intl.DateTimeFormat(locale, { weekday: 'short' });
+const wdShort = (d) => (lang === 'ja' || lang === 'en' ? WD_EN[d.getDay()] : WD_FMT.format(d));
+// 気分（保存データは日本語。表示するときに t() を通す）。動的キー: 最高 / 楽しい / のんびり / おいしい / 感動 / つかれた / かなしい / さみしい
+const MOODS = { best: '最高', fun: '楽しい', relax: 'のんびり', yum: 'おいしい', wow: '感動', tired: 'つかれた', sad: 'かなしい' }; // i18n-ok
 const pad2 = (n) => String(n).padStart(2, '0');
 function parseYmd(s) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || '');
   return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
 }
-function dotDate(ymd) { const d = parseYmd(ymd); return d ? `${pad2(d.getMonth() + 1)}.${pad2(d.getDate())} ${WD_EN[d.getDay()]}` : ''; }
+function dotDate(ymd) { const d = parseYmd(ymd); return d ? `${pad2(d.getMonth() + 1)}.${pad2(d.getDate())} ${wdShort(d)}` : ''; }
 function rangeText(trip) {
   const a = parseYmd(trip?.startDate), b = parseYmd(trip?.endDate);
   if (!a) return '';
@@ -365,12 +412,18 @@ function rangeOf(R) {
   return d?.start ? { startDate: d.start, endDate: d.end || d.start } : R.trip;
 }
 function backDate(R) { return R.page.meta?.dateRange?.start ? rangeText(rangeOf(R)) : createdText(R.page); }
-const WD_JA = '日月火水木金土';
-function jaDate(ymd) { const d = parseYmd(ymd); return d ? `${d.getMonth() + 1}月${d.getDate()}日（${WD_JA[d.getDay()]}）` : ''; }
+const WD_JA = '日月火水木金土'; // i18n-ok（日本語表示専用）
+/** 見出し用の日付: 12月16日（水）/ Wed, December 16 など */
+function longDate(ymd) {
+  const d = parseYmd(ymd);
+  if (!d) return '';
+  return lang === 'ja' ? `${d.getMonth() + 1}月${d.getDate()}日（${WD_JA[d.getDay()]}）` : fmtDate(d, 'long'); // i18n-ok（日本語表示専用）
+}
 /** 日の扉の見出し。「n日目」だけの見出しは DAY n と重複するので出さない */
 function dayTitle(page) {
   const t = String(page.title || '').trim();
-  return /^(第?\s*[0-9０-９一二三四五六七八九十]+\s*日目)$/.test(t) ? '' : t;
+  if (/^(第?\s*[0-9０-９一二三四五六七八九十]+\s*日目)$/.test(t) || /^day\s*\d+$/i.test(t)) return ''; // i18n-ok（「n日目」の判定）
+  return page.dayIndex && t === tt('{n}日目', { n: page.dayIndex }) ? '' : t;
 }
 /** 2 枚とも横長か */
 function bothLandscape(R) {
@@ -382,10 +435,10 @@ function tripDays(trip) {
   return a && b ? Math.round((b - a) / 864e5) + 1 : 0;
 }
 function money(n, cur = 'JPY') {
-  const v = Math.round(Number(n) || 0).toLocaleString('ja-JP');
+  const v = fmtNum(Math.round(Number(n) || 0));
   return cur === 'JPY' ? `¥${v}` : `${cur} ${v}`;
 }
-function moodLabel(meta) { return meta?.moodLabel || MOODS[meta?.mood] || ''; }
+function moodLabel(meta) { return tt(MOODS[meta?.mood] || meta?.moodLabel || ''); }
 
 // ============================================================ 写真
 function aspectOf(R, id) {
@@ -501,8 +554,9 @@ function drawStamp(R, str, xr, yb, h) {
 
 const FILM = {
   paper(R) { const { g, T } = R; g.fillStyle = T.paper; g.fillRect(0, 0, PAGE_W, PAGE_H); noiseFill(R, 0, 0, PAGE_W, PAGE_H, T.noise); },
-  label(R, s, x, y, align = 'left', a = 0.6, size = 18) {
-    setFont(R, 'label', size); R.g.fillStyle = rgba(R.T.ink, a); return text(R.g, s, x, y, size * 0.2, align);
+  label(R, s, x, y, align = 'left', a = 0.6, size = 18, maxW = 0) {
+    const f = fitLine(R, 'label', size, s, maxW, 0.2);
+    R.g.fillStyle = rgba(R.T.ink, a); return text(R.g, f.s, x, y, f.size * 0.2, align);
   },
   head(R, left, right) {
     if (left) FILM.label(R, left, L, HEAD_Y);
@@ -562,7 +616,7 @@ const FILM = {
     setFont(R, 'head', t.size);
     drawLines(R, t, PAGE_W / 2, firstY, lh, 'center');
     const meta = [page.subtitle || trip?.destination, rangeText(rangeOf(R))].filter(Boolean).join('  ·  ');
-    FILM.label(R, meta, PAGE_W / 2, metaY, 'center', 0.7, 20);
+    FILM.label(R, meta, PAGE_W / 2, metaY, 'center', 0.7, 20, CW);
   },
 
   contents(R) {
@@ -665,7 +719,7 @@ const FILM = {
       setFont(R, 'head', 56); g.fillStyle = T.ink;
       if (meta.time) text(g, meta.time, x, yb - 96, 56 * 0.06);
       if (meta.place) { const p = lines1(R, 'head', 26, meta.place, mw, 0.06, 1); g.fillStyle = rgba(T.ink, 0.85); drawLines(R, p, x, yb - 40, 0); }
-      if (moodLabel(meta)) FILM.label(R, moodLabel(meta), x, yb, 'left', 0.6, 20);
+      if (moodLabel(meta)) FILM.label(R, moodLabel(meta), x, yb, 'left', 0.6, 20, mw);
       const top0 = TOP + oh + 96;
       const t = fitBody(R, body, CW, BOT - top0, 46, 36);
       const bh = (t.lines.length - 1) * t.size * 1.8 + t.size;
@@ -678,18 +732,18 @@ const FILM = {
       const bh = (t.lines.length - 1) * t.size * 1.8 + t.size;
       const top = Math.max(330, Math.round((TOP + metaY - 60) / 2 - bh / 2));
       setFont(R, 'head', 120); g.fillStyle = T.accent;
-      text(g, '「', L - 24, top - 36);
+      text(g, lang === 'ja' || lang === 'zh-Hant' ? '「' : '“', L - 24, top - 36);
       setFont(R, 'head', t.size); g.fillStyle = T.ink;
       drawLines(R, t, L, top + t.size * ASC, t.size * 1.8);
       hline(g, L, R_, metaY - 44, rgba(T.ink, 0.25), 1);
-      FILM.label(R, [meta.time, meta.place, moodLabel(meta)].filter(Boolean).join('  ·  '), L, metaY, 'left', 0.7, 20);
+      FILM.label(R, [meta.time, meta.place, moodLabel(meta)].filter(Boolean).join('  ·  '), L, metaY, 'left', 0.7, 20, CW);
     }
   },
 
   route(R) {
     const { g, T, page } = R;
     FILM.head(R, FILM.dayHead(R), 'ROUTE');
-    const t = fit(R, 'head', page.title || 'この日のルート', { max: 56, min: 40, maxW: CW, maxLines: 2, track: 0.1, bal: true });
+    const t = fit(R, 'head', page.title || tt('この日のルート'), { max: 56, min: 40, maxW: CW, maxLines: 2, track: 0.1, bal: true });
     g.fillStyle = T.ink;
     const last = drawLines(R, t, L, TOP + t.size * ASC, t.size * 1.35);
     routeList(R, page.items || [], last + 90, {
@@ -714,7 +768,7 @@ const FILM = {
     }
     const st = statList(page.stats, trip);
     const days = page.stats?.days || tripDays(trip);
-    const t = fit(R, 'head', page.title || (days ? `${days}日間の旅、おしまい。` : '旅のおわりに'), { max: 56, min: 40, maxW: CW, maxLines: 2, track: 0.1, bal: true });
+    const t = fit(R, 'head', page.title || (days ? tt('{n}日間の旅、おしまい。', { n: days }) : tt('旅のおわりに')), { max: 56, min: 40, maxW: CW, maxLines: 2, track: 0.1, bal: true });
     if (!ids.length) { // 写真なし: 見出しと数字のかたまりを天地中央に
       const bh = (t.lines.length - 1) * t.size * 1.35 + t.size + 70 + Math.ceil(st.length / 2) * 200;
       y = Math.max(TOP, (TOP + BOT) / 2 - bh / 2 - 40);
@@ -724,7 +778,7 @@ const FILM = {
     statGrid(R, st, last + 70, ids.length ? BOT : last + 70 + Math.ceil(st.length / 2) * 200, {
       rule: rgba(T.ink, 0.2),
       draw: (s, i, x, yy, w, rh) => {
-        FILM.label(R, s.label, x, yy + 44, 'left', 0.6, 20);
+        FILM.label(R, s.label, x, yy + 44, 'left', 0.6, 20, w);
         const accent = i === 0 && !ids.length;
         g.fillStyle = accent ? T.accent : T.ink;
         valueText(R, s, x, yy + 44 + Math.min(110, rh - 50), w, 'head', 84, 30);
@@ -748,8 +802,9 @@ const FILM = {
 // ============================================================ マガジン
 const MAG = {
   paper(R) { const { g, T } = R; g.fillStyle = T.paper; g.fillRect(0, 0, PAGE_W, PAGE_H); noiseFill(R, 0, 0, PAGE_W, PAGE_H, T.noise); },
-  label(R, s, x, y, align = 'left', a = 0.62, size = 18, track = 0.2) {
-    setFont(R, 'label', size); R.g.fillStyle = rgba(R.T.ink, a); return text(R.g, s, x, y, size * track, align);
+  label(R, s, x, y, align = 'left', a = 0.62, size = 18, track = 0.2, maxW = 0) {
+    const f = fitLine(R, 'label', size, s, maxW, track);
+    R.g.fillStyle = rgba(R.T.ink, a); return text(R.g, f.s, x, y, f.size * track, align);
   },
   head(R, left) { if (left) MAG.label(R, left, L, HEAD_Y); },
   folio(R) {
@@ -783,7 +838,7 @@ const MAG = {
     const vTop = PH + 72, vH = BOT - vTop;
     const n = Array.from(dest).length;
     let vSize = n ? Math.min(84, Math.floor(vH / (n * 1.12))) : 0;
-    const vertical = n && vSize >= 44;
+    const vertical = VERT && n && vSize >= 44; // 英語・韓国語は横組み（下の日付の行に入れる）
     let maxW = CW;
     if (vertical) {
       setFont(R, 'head', vSize); g.fillStyle = T.accent;
@@ -800,7 +855,7 @@ const MAG = {
     g.fillStyle = T.ink;
     drawLines(R, t, L, lastY - (t.lines.length - 1) * lh, lh);
     hline(g, L, L + 360, ruleY, T.ink, 1);
-    MAG.label(R, [vertical ? '' : dest, rangeText(rangeOf(R))].filter(Boolean).join('  ·  '), L, metaY, 'left', 0.7, 20);
+    MAG.label(R, [vertical ? '' : dest, rangeText(rangeOf(R))].filter(Boolean).join('  ·  '), L, metaY, 'left', 0.7, 20, 0.2, CW);
   },
 
   contents(R) {
@@ -863,7 +918,7 @@ const MAG = {
     MAG.head(R, MAG.dayHead(R));
     const vt = page.title || page.meta?.place || '';
     const a = clamp(aspectOf(R, id), 0.66, 1.5);
-    if (vt) {
+    if (vt && VERT) {
       // 縦書きの地名は右上から、写真は左下へ（対角線の構図）
       const pw = 740;
       const ph = a >= 1 ? Math.round(pw / Math.min(a, 1.25)) : Math.min(pw / Math.max(a, 0.75), CH - 70);
@@ -877,6 +932,8 @@ const MAG = {
       // 縦書きの脇の細い罫
       vline(g, R_ - size - 36, TOP, TOP + 120, T.accent, 1);
     } else {
+      // 横書きの言語: 地名は柱の右側に
+      if (vt) MAG.label(R, vt, R_, HEAD_Y, 'right', 0.62, 18, 0.2, CW / 2 - 24);
       const [pw, ph] = fitBox(clamp(a, 0.75, 1.25), CW, CH - 90);
       const x = (PAGE_W - pw) / 2, y = TOP + (CH - 70 - ph) * 0.42;
       photo(R, id, x, y, pw, ph);
@@ -930,16 +987,16 @@ const MAG = {
     if (id) {
       const PH = 560;
       photo(R, id, 0, 0, PAGE_W, PH);
-      MAG.label(R, lbl, L, PH + 80, 'left', 0.62, 18);
+      MAG.label(R, lbl, L, PH + 80, 'left', 0.62, 18, 0.2, CW);
       const top = PH + 140;
       const t = fitBody(R, page.text || '', CW, BOT - 120 - top, 46, 36, 1.85);
       g.fillStyle = T.ink;
       const last = drawLines(R, t, L, top + t.size * ASC, t.size * 1.85);
       hline(g, L, L + 120, last + 64, T.accent, 2);
-      MAG.label(R, tail, L, last + 112, 'left', 0.62, 20, 0.12);
+      MAG.label(R, tail, L, last + 112, 'left', 0.62, 20, 0.12, CW);
     } else {
       MAG.head(R, MAG.dayHead(R));
-      const vt = meta.place || '';
+      const vt = VERT ? meta.place || '' : ''; // 横書きの言語では地名を本文の下に
       let maxW = CW;
       if (vt) {
         const n = Array.from(vt).length, size = clamp(Math.floor((CH - 200) / (n * 1.15)), 30, 64);
@@ -947,12 +1004,13 @@ const MAG = {
         vtext(g, vt, R_ - size / 2, TOP + 100, size, size * 0.15);
         maxW = CW - size - 100;
       }
-      MAG.label(R, lbl, L, TOP + 120, 'left', 0.62, 18);
+      MAG.label(R, lbl, L, TOP + 120, 'left', 0.62, 18, 0.2, CW);
       const t = fitBody(R, page.text || '', maxW, BOT - 200 - (TOP + 200), 46, 38, 1.85);
       g.fillStyle = T.ink;
       const last = drawLines(R, t, L, TOP + 200 + t.size * ASC, t.size * 1.85);
       hline(g, L, L + 120, last + 64, T.accent, 2);
-      if (moodLabel(meta)) MAG.label(R, moodLabel(meta), L, last + 112, 'left', 0.62, 20, 0.12);
+      const end = VERT ? moodLabel(meta) : tail;
+      if (end) MAG.label(R, end, L, last + 112, 'left', 0.62, 20, 0.12, CW);
     }
   },
 
@@ -960,7 +1018,7 @@ const MAG = {
     const { g, T, page } = R;
     MAG.head(R, MAG.dayHead(R));
     setFont(R, 'label', 20); g.fillStyle = rgba(T.ink, 0.62);
-    const t = fit(R, 'head', page.title || 'この日のルート', { max: 56, min: 40, maxW: CW, maxLines: 2, track: 0.08, bal: true });
+    const t = fit(R, 'head', page.title || tt('この日のルート'), { max: 56, min: 40, maxW: CW, maxLines: 2, track: 0.08, bal: true });
     g.fillStyle = T.ink;
     const last = drawLines(R, t, L, TOP + t.size * ASC, t.size * 1.35);
     hline(g, L, R_, last + 48, T.ink, 1);
@@ -977,7 +1035,7 @@ const MAG = {
     const { g, T, page, trip } = R;
     MAG.head(R, 'SUMMARY');
     const st = statList(page.stats, trip);
-    const t = fit(R, 'head', page.title || '旅のおわりに', { max: 56, min: 40, maxW: CW, maxLines: 2, track: 0.1, bal: true });
+    const t = fit(R, 'head', page.title || tt('旅のおわりに'), { max: 56, min: 40, maxW: CW, maxLines: 2, track: 0.1, bal: true });
     g.fillStyle = T.ink;
     const id = page.mediaIds?.[0];
     const rowH = st.length > 4 ? 128 : 150;
@@ -994,9 +1052,9 @@ const MAG = {
     st.forEach((s, i) => {
       const yy = y + i * rowH;
       hline(g, L, R_, yy, T.ink, 1);
-      MAG.label(R, s.label, L, yy + rowH / 2 + 8, 'left', 0.62, 20);
+      MAG.label(R, s.label, L, yy + rowH / 2 + 8, 'left', 0.62, 20, 0.2, 360);
       g.fillStyle = i === 0 ? T.accent : T.ink;
-      valueText(R, s, R_, yy + rowH / 2 + 30, CW - 300, 'head', 80, 28, 'right');
+      valueText(R, s, R_, yy + rowH / 2 + 30, CW - 400, 'head', 80, 28, 'right');
     });
     if (st.length) hline(g, L, R_, y + st.length * rowH, T.ink, 1);
   },
@@ -1017,11 +1075,12 @@ const POP = {
   paper(R) { const { g, T } = R; g.fillStyle = T.paper; g.fillRect(0, 0, PAGE_W, PAGE_H); },
   circle(R, cx, cy, r) { const g = R.g; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fillStyle = R.accent; g.fill(); },
   /** ラベルの丸ピル（太陽色はページに 1 つだけ） */
-  pill(R, s, x, y) {
+  pill(R, s, x, y, maxW = CW) {
     const { g, T } = R;
     if (!s) return 0;
-    setFont(R, 'head', 24);
-    const tr = 24 * 0.08, w = tw(g, s, tr) + 56, h = 56;
+    const f = fitLine(R, 'head', 24, s, maxW - 56, 0.08);
+    s = f.s;
+    const tr = f.size * 0.08, w = tw(g, s, tr) + 56, h = 56;
     rrect(g, x + 1.5, y + 1.5, w - 3, h - 3, h / 2);
     g.fillStyle = T.sun; g.fill();
     g.strokeStyle = T.ink; g.lineWidth = 3; g.stroke();
@@ -1035,8 +1094,9 @@ const POP = {
     g.strokeStyle = T.ink; g.lineWidth = T.outline; g.stroke();
   },
   body(R, size) { setFont(R, 'label', size); },
-  small(R, s, x, y, align = 'left', a = 0.72, size = 24, track = 0.04) {
-    setFont(R, 'label', size); R.g.fillStyle = rgba(R.T.ink, a); return text(R.g, s, x, y, size * track, align);
+  small(R, s, x, y, align = 'left', a = 0.72, size = 24, track = 0.04, maxW = 0) {
+    const f = fitLine(R, 'label', size, s, maxW, track);
+    R.g.fillStyle = rgba(R.T.ink, a); return text(R.g, f.s, x, y, f.size * track, align);
   },
   folio(R) {
     setFont(R, 'head', 20); R.g.fillStyle = rgba(R.T.ink, 0.7);
@@ -1045,7 +1105,7 @@ const POP = {
   dayPill(R) {
     const p = R.page; if (!p.dayIndex && !p.day) return '';
     const d = parseYmd(p.day);
-    return [p.dayIndex ? `${p.dayIndex}日目` : '', d ? `${d.getMonth() + 1}/${d.getDate()}` : ''].filter(Boolean).join(' ');
+    return [p.dayIndex ? tt('{n}日目', { n: p.dayIndex }) : '', d ? fmtDate(d, 'md') : ''].filter(Boolean).join(' ');
   },
   /** 写真ページ共通: ピル + 写真エリア + 下のキャプション行 */
   photoArea(R, cx, cy, cr, capBelow = false) {
@@ -1074,13 +1134,13 @@ const POP = {
     g.fillStyle = T.ink; setFont(R, 'head', t.size);
     drawLines(R, t, L, firstY, lh);
     const days = tripDays(rangeOf(R));
-    POP.small(R, [page.subtitle || trip?.destination, rangeText(rangeOf(R)), days ? `${days}日間` : ''].filter(Boolean).join('  ・  '), L + 4, metaY, 'left', 0.75, 26);
+    POP.small(R, [page.subtitle || trip?.destination, rangeText(rangeOf(R)), days ? tt('{n}日間', { n: days }) : ''].filter(Boolean).join(DOT), L + 4, metaY, 'left', 0.75, 26, 0.04, CW - 4);
   },
 
   contents(R) {
     const { g, T, page, trip } = R;
     POP.circle(R, 60, 1300, 260);
-    POP.pill(R, 'もくじ', L, TOP);
+    POP.pill(R, tt('もくじ'), L, TOP);
     const t = fit(R, 'head', page.title || trip?.title || '', { max: 56, min: 44, maxW: CW, maxLines: 2, track: 0.06, bal: true });
     g.fillStyle = T.ink;
     const y = drawLines(R, t, L, TOP + 84 + t.size * ASC + 20, t.size * 1.3);
@@ -1104,7 +1164,7 @@ const POP = {
     const title = dayTitle(page);
     const sub = page.subtitle && page.subtitle !== title ? page.subtitle : '';
     // 見出しがなければ日付（12月16日（水））を見出しにする。ピルの DAY n とは重ねない
-    const t = fit(R, 'head', title || jaDate(page.day), { max: 56, min: 40, maxW: CW, maxLines: 3, track: 0.06, bal: true });
+    const t = fit(R, 'head', title || longDate(page.day), { max: 56, min: 40, maxW: CW, maxLines: 3, track: 0.06, bal: true });
     const s = sub ? lines1(R, 'label', 26, sub, CW, 0.04, 2) : null;
     let blockH = t.size * ASC + (t.lines.length - 1) * t.size * 1.3 + (title ? 56 : 0) + (s ? 54 + (s.lines.length - 1) * 26 * 1.8 : 0);
     const y0 = TOP + 56 + 32;
@@ -1169,21 +1229,21 @@ const POP = {
     const id = page.mediaIds?.[0], meta = page.meta || {};
     POP.circle(R, id ? 1060 : 1070, id ? 110 : 1300, id ? 210 : 260);
     const ml = moodLabel(meta);
-    POP.pill(R, ml || 'きろく', L, TOP);
+    POP.pill(R, ml || tt('きろく'), L, TOP);
     let top = TOP + 56 + 40;
     if (id) { POP.photo(R, id, L, top, CW, 440); top += 440 + 70; } else top = 400;
     const metaY = BOT - 4;
     const t = fitBody(R, page.text || '', CW, metaY - 80 - top, 46, 36, 1.75, 'label');
     g.fillStyle = T.ink;
     drawLines(R, t, L, top + t.size * ASC, t.size * 1.75);
-    POP.small(R, [meta.time, meta.place].filter(Boolean).join('  ・  '), L, metaY, 'left', 0.75, 24, 0.08);
+    POP.small(R, [meta.time, meta.place].filter(Boolean).join(DOT), L, metaY, 'left', 0.75, 24, 0.08, CW);
   },
 
   route(R) {
     const { g, T, page } = R;
     POP.circle(R, -20, 1370, 230);
     POP.pill(R, page.dayIndex ? `DAY ${page.dayIndex}` : 'ROUTE', L, TOP);
-    const t = fit(R, 'head', page.title || 'この日のルート', { max: 56, min: 40, maxW: CW, maxLines: 2, track: 0.06, bal: true });
+    const t = fit(R, 'head', page.title || tt('この日のルート'), { max: 56, min: 40, maxW: CW, maxLines: 2, track: 0.06, bal: true });
     g.fillStyle = T.ink;
     const last = drawLines(R, t, L, TOP + 84 + 24 + t.size * ASC, t.size * 1.3);
     routeList(R, page.items || [], last + 100, {
@@ -1198,8 +1258,8 @@ const POP = {
   summary(R) {
     const { g, T, page, trip } = R;
     POP.circle(R, 1020, 130, 230);
-    POP.pill(R, '旅のまとめ', L, TOP);
-    const t = fit(R, 'head', page.title || 'おつかれさま！', { max: 72, min: 48, maxW: CW, maxLines: 2, track: 0.06, bal: true });
+    POP.pill(R, tt('旅のまとめ'), L, TOP);
+    const t = fit(R, 'head', page.title || tt('おつかれさま！'), { max: 72, min: 48, maxW: CW, maxLines: 2, track: 0.06, bal: true });
     const st = statList(page.stats, trip);
     const cols = 2, w = (CW - GAP) / cols, rows = Math.ceil(st.length / cols);
     const tH = (t.lines.length - 1) * t.size * 1.25 + t.size;
@@ -1217,7 +1277,7 @@ const POP = {
       const x = L + (i % cols) * (w + GAP), y = y0 + Math.floor(i / cols) * (ch + GAP);
       rrect(g, x + 1.5, y + 1.5, w - 3, ch - 3, 36);
       g.fillStyle = T.paper; g.fill(); g.strokeStyle = T.ink; g.lineWidth = 3; g.stroke();
-      POP.small(R, s.label, x + 36, y + 58, 'left', 0.75, 24, 0.06);
+      POP.small(R, s.label, x + 36, y + 58, 'left', 0.75, 24, 0.06, w - 72);
       g.fillStyle = T.ink;
       valueText(R, s, x + 36, y + ch - 44, w - 72, 'head', 84, 30);
     });
@@ -1333,27 +1393,53 @@ function routeList(R, items, y0, o) {
 function statList(s, trip) {
   s = s || {};
   const out = [];
-  const add = (label, value, unit = '') => { if (value !== null && value !== undefined && value !== 0 && value !== '') out.push({ label, value: String(value), unit }); };
-  add('日数', s.days ?? (tripDays(trip) || null), '日');
-  add('スポット', s.places, 'か所');
-  add('写真', s.photos, '枚');
-  add('記録', s.entries, '件');
-  if (s.perPerson) add('1人あたり', money(s.perPerson, s.currency || 'JPY'));
-  else if (s.total) add('合計', money(s.total, s.currency || 'JPY'));
-  add('いちばん多かった気分', s.topMoodLabel);
+  // text = 表示する文字列（例「12枚」「12 photos」）、value = その中で大きく描く数字の部分
+  const add = (label, value, fmt) => {
+    if (value === null || value === undefined || value === 0 || value === '') return;
+    const v = typeof value === 'number' ? fmtNum(value) : String(value);
+    out.push({ label, value: v, text: fmt ? fmt(v) : v });
+  };
+  add(tt('日数'), s.days ?? (tripDays(trip) || null), (n) => tt('{n}日', { n }));
+  add(tt('スポット'), s.places, (n) => tt('{n}か所', { n }));
+  add(tt('写真'), s.photos, (n) => tt('{n}枚', { n }));
+  add(tt('記録'), s.entries, (n) => tt('{n}件', { n }));
+  if (s.perPerson) add(tt('1人あたり'), money(s.perPerson, s.currency || 'JPY'));
+  else if (s.total) add(tt('合計'), money(s.total, s.currency || 'JPY'));
+  add(tt('いちばん多かった気分'), s.topMoodLabel ? tt(s.topMoodLabel) : '');
   return out;
 }
-/** 数値 + 単位。幅に入らなければ数値を縮める */
+/**
+ * 数値 + 単位。s.text の中の s.value を大きく、前後（単位）を小さく描く（「12枚」「12 photos」「¥3,000」）。
+ * 幅に入らなければ数値を縮め、それでも入らなければ末尾を省略する
+ */
 function valueText(R, s, x, y, maxW, role, size, unitSize, align = 'left') {
-  const g = R.g, fill = g.fillStyle;
-  setFont(R, role, unitSize); const uw = s.unit ? tw(g, s.unit, unitSize * 0.06) + 10 : 0;
+  const g = R.g;
+  const full = s.text ?? s.value;
+  const at = full.indexOf(s.value);
+  let pre = at > 0 ? full.slice(0, at).trim() : '';
+  let post = at >= 0 ? full.slice(at + s.value.length).trim() : '';
+  let big = at >= 0 ? s.value : full;
+  const ut = unitSize * 0.06, gapU = 10;
+  setFont(R, role, unitSize);
+  const uw = (pre ? tw(g, pre, ut) + gapU : 0) + (post ? tw(g, post, ut) + gapU : 0);
   let sz = size;
   setFont(R, role, sz);
-  while (sz > 36 && tw(g, s.value, sz * 0.02) + uw > maxW) { sz -= 4; setFont(R, role, sz); }
-  const vw = tw(g, s.value, sz * 0.02);
-  const x0 = align === 'right' ? x - vw - uw : x;
-  text(g, s.value, x0, y, sz * 0.02);
-  if (s.unit) { setFont(R, role, unitSize); g.fillStyle = fill; text(g, s.unit, x0 + vw + 10, y, unitSize * 0.06); }
+  while (sz > 36 && tw(g, big, sz * 0.02) + uw > maxW) { sz -= 4; setFont(R, role, sz); }
+  if (tw(g, big, sz * 0.02) + uw > maxW) {
+    // 長い文字（気分など）は省略。単位が付いていれば単位を外す
+    pre = ''; post = '';
+    const a = Array.from(big);
+    while (a.length && tw(g, a.join('') + '…', sz * 0.02) > maxW) a.pop();
+    big = a.join('') + '…';
+  }
+  setFont(R, role, unitSize);
+  const pw = pre ? tw(g, pre, ut) + gapU : 0, qw = post ? tw(g, post, ut) + gapU : 0;
+  setFont(R, role, sz);
+  const vw = tw(g, big, sz * 0.02);
+  let cx = align === 'right' ? x - pw - vw - qw : x;
+  if (pre) { setFont(R, role, unitSize); text(g, pre, cx, y, ut); cx += pw; }
+  setFont(R, role, sz); text(g, big, cx, y, sz * 0.02); cx += vw;
+  if (post) { setFont(R, role, unitSize); text(g, post, cx + gapU, y, ut); }
 }
 function statGrid(R, st, y0, y1, o) {
   if (!st.length) return;

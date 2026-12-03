@@ -37,7 +37,7 @@
 .pl-head-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .pl-summary { font-size: 13px; }
 .view-plan .section-head .btn[hidden] { display: none; }
-.pl-head-tools { justify-content: flex-end; }
+.pl-head-tools { justify-content: flex-end; flex-wrap: wrap; }
 .pl-share-btn { min-height: 44px; }
 
 /* ---- その日のルート（Google マップ） ---- */
@@ -93,6 +93,7 @@
 .pl-cat-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .pl-cat-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 4px 12px 4px 6px; border-radius: 999px;
   border: 2px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+.pl-cat-chip { max-width: 100%; text-align: left; }
 .pl-cat-chip:hover { background: var(--surface-2); }
 .pl-cat-chip.on { border-color: var(--ink-line); background: color-mix(in srgb, var(--cat) 14%, var(--surface)); }
 .pl-order-btns { display: flex; gap: 8px; }

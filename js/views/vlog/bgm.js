@@ -3,12 +3,15 @@
 //
 //   const blob = await renderBgm('pop', 60);   // 60 秒の WAV（最初と最後はフェード）
 //   vlog.bgm = blob; vlog.bgmName = bgmLabel('pop'); vlog.bgmBuiltin = 'pop';
+import { t as tr } from '../../i18n.js';
+
+// キー（pop / calm / genki）は保存値なので変えない。label・desc は表示用に訳す
 export const BGM_TRACKS = {
-  pop:   { label: 'ポップ',   desc: '明るく軽快（120BPM）' },
-  calm:  { label: 'しっとり', desc: 'やさしいピアノとパッド（70BPM）' },
-  genki: { label: '元気',     desc: 'ノリのいいビート（140BPM）' },
+  pop:   { label: tr('ポップ'),   desc: tr('明るく軽快（120BPM）') },
+  calm:  { label: tr('しっとり'), desc: tr('やさしいピアノとパッド（70BPM）') },
+  genki: { label: tr('元気'),     desc: tr('ノリのいいビート（140BPM）') },
 };
-export const bgmLabel = (key) => `内蔵BGM「${BGM_TRACKS[key]?.label || key}」`;
+export const bgmLabel = (key) => tr('内蔵BGM「{name}」', { name: BGM_TRACKS[key]?.label || key });
 
 const SR = 24000; // モノラル 24kHz（約 48KB/秒）
 
@@ -71,7 +74,7 @@ export async function renderBgm(key, seconds, { fadeIn = 0.4, fadeOut = 2.5 } = 
   const song = SONGS[key] || SONGS.pop;
   const dur = Math.max(3, Math.min(600, seconds));
   const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-  if (!OAC) throw new Error('このブラウザは BGM の生成に対応していません');
+  if (!OAC) throw new Error(tr('このブラウザは BGM の生成に対応していません'));
   const ctx = new OAC(1, Math.ceil(dur * SR), SR);
   const r = rng(song.seed);
   const beat = 60 / song.bpm;

@@ -1,7 +1,13 @@
 // Vlog レンダリングエンジン: タイムライン計算・キャンバス描画・再生（映像/音声同期）
 import { mediaURL } from '../../db.js';
+import { t as tr, lang, cjkFallback } from '../../i18n.js';
 
-export const FONT = '"M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", system-ui, sans-serif';
+// テロップのフォント。同梱の丸ゴシックは日本語の字形・文字だけなので、
+// 中国語・韓国語では端末の中国語/韓国語フォントを先にする（簡体字・ハングルの欠けや日本字形を避ける）
+const JA_ROUNDED = '"M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI"';
+export const FONT = /^(zh|ko)/.test(lang)
+  ? `${cjkFallback('sans').slice(2)}, system-ui, sans-serif`
+  : `${JA_ROUNDED}${cjkFallback('sans')}, system-ui, sans-serif`;
 /** 縦横比 → 出力解像度 */
 export const ASPECTS = { '16:9': [1280, 720], '9:16': [720, 1280], '1:1': [720, 720] };
 export const FADE = 0.6;        // クロスフェード秒
@@ -13,7 +19,7 @@ const INTRO_FADE = 0.4;         // 最初のフェードイン
 export const DEFAULT_SETTINGS = {
   aspect: '16:9',
   titleOn: true, titleText: '',
-  endOn: true, endText: 'Thanks for watching!\nご覧いただきありがとうございました',
+  endOn: true, endText: tr('Thanks for watching!\nご覧いただきありがとうございました'),
   bgmVolume: 0.5, keepAudio: true, videoVolume: 1,
   style: '',   // テキストの見た目: '' = 標準 / 'pop' / 'calm' / 'genki'（思い出ムービーの雰囲気）
 };
@@ -84,12 +90,15 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-/** 日本語対応の折り返し（文字単位、英単語はなるべく保持） */
+/** 途中で折らない語（英数字・ラテン文字・ハングル） */
+const WORD = /[A-Za-z0-9'’.,!?:;&()\-\u00C0-\u024F\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF]+/gu;
+
+/** 日本語対応の折り返し（日本語・中国語は文字単位、英単語・ハングルの語はなるべく保持） */
 export function wrapLines(ctx, text, maxW, maxLines = 4) {
   const out = [];
   for (const para of String(text).split('\n')) {
     let line = '';
-    const tokens = para.match(/[A-Za-z0-9'’.,!?-]+\s*|\s+|./gu) || [''];
+    const tokens = para.match(/[A-Za-z0-9'’.,!?:;&()\-\u00C0-\u024F\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF]+\s*|\s+|./gu) || [''];
     for (const tok of tokens) {
       const test = line + tok;
       if (ctx.measureText(test).width <= maxW || !line) {
@@ -105,6 +114,24 @@ export function wrapLines(ctx, text, maxW, maxLines = 4) {
   }
   if (out.length > maxLines) { const cut = out.slice(0, maxLines); cut[maxLines - 1] += '…'; return cut; }
   return out;
+}
+
+/**
+ * 文字を測って、maxLines 行に収まるまで文字サイズを縮める（英語など長い文向け。最小は size × min）。
+ * ctx.font を決まったサイズに設定して { fs, lines } を返す
+ */
+function fitText(ctx, text, maxW, maxLines, size, weight, min = 0.62) {
+  let fs = size;
+  for (let i = 0; i < 8; i++) {
+    ctx.font = `${weight} ${fs}px ${FONT}`;
+    const all = wrapLines(ctx, text, maxW, Infinity);
+    // 行数が収まり、単語の途中で折れていない（＝1 語が幅を超えていない）なら確定
+    const wordTooLong = (String(text).match(WORD) || []).some((w) => ctx.measureText(w).width > maxW);
+    if ((all.length <= maxLines && !wordTooLong) || fs <= Math.ceil(size * min)) break;
+    fs = Math.max(Math.ceil(size * min), Math.round(fs * 0.9));
+  }
+  ctx.font = `${weight} ${fs}px ${FONT}`;
+  return { fs, lines: wrapLines(ctx, text, maxW, maxLines) };
 }
 
 /** cover フィットで描画（zoom ≥ 1, pan -1..1） */
@@ -123,10 +150,8 @@ function drawCaption(ctx, text, pos, W, H, alpha, style) {
   const st = STYLES[style];
   if (st) { drawStyledCaption(ctx, text, pos, W, H, alpha, st); return; }
   const base = Math.min(W, H);
-  const fs = Math.round(base * 0.052);
   ctx.save();
-  ctx.font = `700 ${fs}px ${FONT}`;
-  const lines = wrapLines(ctx, text.trim(), W * 0.82, 3);
+  const { fs, lines } = fitText(ctx, text.trim(), W * 0.82, 3, Math.round(base * 0.052), 700);
   const lh = fs * 1.38;
   const padX = fs * 0.75, padY = fs * 0.5;
   const tw = Math.max(...lines.map((l) => ctx.measureText(l).width));
@@ -151,10 +176,8 @@ function drawCaption(ctx, text, pos, W, H, alpha, style) {
 /** 雰囲気つきキャプション: ポップ=白いピル / 元気=黄色いピル / しっとり=文字だけ */
 function drawStyledCaption(ctx, text, pos, W, H, alpha, st) {
   const base = Math.min(W, H);
-  const fs = Math.round(base * (st.capBg ? 0.05 : 0.054));
   ctx.save();
-  ctx.font = `800 ${fs}px ${FONT}`;
-  const lines = wrapLines(ctx, text.trim(), W * 0.8, 3);
+  const { fs, lines } = fitText(ctx, text.trim(), W * 0.8, 3, Math.round(base * (st.capBg ? 0.05 : 0.054)), 800);
   const lh = fs * 1.36;
   const padX = fs * 0.85, padY = fs * 0.45;
   const tw = Math.max(...lines.map((l) => ctx.measureText(l).width));
@@ -216,9 +239,7 @@ function drawTextCard(ctx, W, H, local, dur, text, styleKey, still) {
   ctx.globalAlpha *= a;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const fm = Math.round(base * 0.13);
-  ctx.font = `800 ${fm}px ${FONT}`;
-  const mainLines = wrapLines(ctx, main, W * 0.86, 2);
+  const { fs: fm, lines: mainLines } = fitText(ctx, main, W * 0.86, 2, Math.round(base * 0.13), 800, 0.5);
   const fs = Math.round(base * 0.048);
   const blockH = mainLines.length * fm * 1.1 + (subs.length ? fm * 0.5 + subs.length * fs * 1.6 : 0);
   let y = H / 2 - blockH / 2 + (1 - a) * H * 0.04;
@@ -283,9 +304,7 @@ function drawCard(ctx, W, H, local, dur, text, bg, variant, still, styleKey) {
   ctx.fillStyle = '#fff';
   ctx.shadowColor = 'rgba(0,0,0,0.5)';
   ctx.shadowBlur = base * 0.02;
-  const fm = Math.round(base * (variant === 'title' ? 0.085 : 0.07));
-  ctx.font = `800 ${fm}px ${FONT}`;
-  const mainLines = wrapLines(ctx, main, W * 0.84, 3);
+  const { fs: fm, lines: mainLines } = fitText(ctx, main, W * 0.84, 3, Math.round(base * (variant === 'title' ? 0.085 : 0.07)), 800);
   const fs = Math.round(base * 0.04);
   const subLines = rest.filter((s) => s.trim());
   const gap = fm * 0.55;
@@ -690,7 +709,7 @@ export class Player {
       g.fillStyle = 'rgba(255,255,255,0.7)';
       g.font = `600 ${Math.round(Math.min(W, H) * 0.045)}px ${FONT}`;
       g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText('素材をタイムラインに追加してください', W / 2, H / 2);
+      g.fillText(tr('素材をタイムラインに追加してください'), W / 2, H / 2);
       g.restore();
       return;
     }

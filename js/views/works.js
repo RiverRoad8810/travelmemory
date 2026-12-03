@@ -6,16 +6,17 @@
 import { db, mediaURL, onChange } from '../db.js';
 import { h, icon, modal, toast, confirmDialog, empty, fmtDate } from '../ui.js';
 import { playShow } from './slideshow.js';
+import { t } from '../i18n.js';
 
 const KIND = {
-  book: { label: '旅アルバム', chip: 'sun', icon: 'album' },
-  show: { label: 'スライドショー', chip: 'sky', icon: 'slideshow' },
-  vlog: { label: 'ムービー', chip: 'accent', icon: 'movie' },
+  book: { label: t('旅アルバム'), chip: 'sun', icon: 'album' },
+  show: { label: t('スライドショー'), chip: 'sky', icon: 'slideshow' },
+  vlog: { label: t('ムービー'), chip: 'accent', icon: 'movie' },
 };
 
 export default {
   id: 'works',
-  title: '作品',
+  title: t('作品'),
   icon: 'works',
 
   async render(root, ctx) {
@@ -37,21 +38,21 @@ export default {
       const map = new Map(m.map((x) => [x.id, x]));
       works = [
         ...books.map((b) => ({
-          kind: 'book', id: b.id, raw: b, title: b.title || '旅アルバム',
+          kind: 'book', id: b.id, raw: b, title: b.title || t('旅アルバム'),
           date: b.updatedAt || b.createdAt || '',
-          count: (b.pages || []).length, countUnit: 'ページ',
+          countText: t('{n}ページ', { n: (b.pages || []).length }),
           cover: [b.pages?.find((p) => p.type === 'cover'), ...(b.pages || [])].flatMap((p) => p?.mediaIds || []).map((id) => map.get(id)).find(Boolean),
         })),
         ...shows.map((s) => ({
-          kind: 'show', id: s.id, raw: s, title: s.title || '無題のスライドショー',
+          kind: 'show', id: s.id, raw: s, title: s.title || t('無題のスライドショー'),
           date: s.updatedAt || s.createdAt || '',
-          count: (s.mediaIds || []).filter((id) => map.has(id)).length, countUnit: '枚',
+          countText: t('{n}枚', { n: (s.mediaIds || []).filter((id) => map.has(id)).length }),
           cover: (s.mediaIds || []).map((id) => map.get(id)).find(Boolean),
         })),
         ...vlogs.map((v) => ({
-          kind: 'vlog', id: v.id, raw: v, title: v.title || '無題のムービー', auto: !!v.auto,
+          kind: 'vlog', id: v.id, raw: v, title: v.title || t('無題のムービー'), auto: !!v.auto,
           date: v.updatedAt || v.createdAt || '',
-          count: (v.clips || []).length, countUnit: 'クリップ',
+          countText: t('{n}クリップ', { n: (v.clips || []).length }),
           cover: (v.clips || []).map((c) => c.mediaId && map.get(c.mediaId)).find(Boolean),
         })),
       ].sort((a, b) => b.date.localeCompare(a.date));
@@ -69,12 +70,12 @@ export default {
     }
     async function remove(w) {
       const what = KIND[w.kind].label;
-      if (!(await confirmDialog(`${what}「${w.title}」を削除しますか？（写真・動画は残ります）`))) return;
+      if (!(await confirmDialog(t('{kind}「{title}」を削除しますか？（写真・動画は残ります）', { kind: what, title: w.title })))) return;
       try {
         await db.delete({ show: 'shows', vlog: 'vlogs', book: 'books' }[w.kind], w.id);
-        toast('削除しました');
+        toast(t('削除しました'));
       } catch (e) {
-        console.error(e); toast('削除できませんでした');
+        console.error(e); toast(t('削除できませんでした'));
       }
       await refresh();
     }
@@ -83,13 +84,13 @@ export default {
         icon(ic, 20), h('span', label, sub ? h('small.muted', sub) : null));
       const items = w.kind === 'show'
         ? [
-          item('play', '再生', '全画面で上映します', () => play(w)),
-          item('edit', '編集', '写真・順番・BGM を変更', () => ctx.navigate(`${base}/slideshow/${w.id}`)),
+          item('play', t('再生'), t('全画面で上映します'), () => play(w)),
+          item('edit', t('編集'), t('写真・順番・BGM を変更'), () => ctx.navigate(`${base}/slideshow/${w.id}`)),
         ]
         : w.kind === 'book'
-          ? [item('album', '開く', 'めくる・編集・画像や PDF で保存', () => open(w))]
-          : [item('edit', '開いて編集', '再生・編集・書き出し', () => ctx.navigate(`${base}/vlog/${w.id}`))];
-      items.push(item('trash', '削除', null, () => remove(w), '.wk-menu-danger'));
+          ? [item('album', t('開く'), t('めくる・編集・画像や PDF で保存'), () => open(w))]
+          : [item('edit', t('開いて編集'), t('再生・編集・書き出し'), () => ctx.navigate(`${base}/vlog/${w.id}`))];
+      items.push(item('trash', t('削除'), null, () => remove(w), '.wk-menu-danger'));
       const m = modal({ title: w.title, content: h('div.menu-list', items) });
     }
 
@@ -98,7 +99,7 @@ export default {
       return h('a.wk-choice' + (primary ? '.wk-primary' : ''), { href },
         h('span.wk-choice-icon', icon(ic, primary ? 28 : 22)),
         h('span.wk-choice-text',
-          primary ? h('span.wk-badge', 'おすすめ') : null,
+          primary ? h('span.wk-badge', t('おすすめ')) : null,
           h('strong', title),
           h('span.wk-choice-desc', text)),
         h('span.wk-choice-go', icon('forward', 18)),
@@ -109,25 +110,25 @@ export default {
       const k = KIND[w.kind];
       const date = w.date ? fmtDate(w.date) : '';
       return h('li.wk-item',
-        h('button.wk-item-main', { type: 'button', onclick: () => open(w), 'aria-label': `${k.label}「${w.title}」を${w.kind === 'show' ? '再生' : '開く'}` },
+        h('button.wk-item-main', { type: 'button', onclick: () => open(w), 'aria-label': w.kind === 'show' ? t('{kind}「{title}」を再生', { kind: k.label, title: w.title }) : t('{kind}「{title}」を開く', { kind: k.label, title: w.title }) },
           h('span.wk-thumb' + (w.kind === 'book' ? '.wk-thumb-book' : ''),
             w.cover ? h('img', { src: mediaURL(w.cover, 'thumb'), alt: '', loading: 'lazy' }) : icon(k.icon, 22),
             h('span.wk-thumb-badge', icon(w.kind === 'show' ? 'play' : w.kind === 'book' ? 'album' : 'edit', 12))),
           h('span.wk-item-text',
             h('span.wk-item-kind',
               h('span.chip.' + k.chip, icon(k.icon, 12), k.label),
-              w.auto ? h('span.chip.sun', icon('sparkle', 12), 'おまかせ') : null),
+              w.auto ? h('span.chip.sun', icon('sparkle', 12), t('おまかせ')) : null),
             h('strong.wk-item-title', w.title),
-            h('small.muted', [date, `${w.count}${w.countUnit}`].filter(Boolean).join(' · '))),
+            h('small.muted', [date, w.countText].filter(Boolean).join(' · '))),
         ),
-        h('button.icon-btn.wk-more', { type: 'button', onclick: () => menu(w), 'aria-label': `「${w.title}」のメニュー`, title: 'メニュー' }, icon('more', 22)),
+        h('button.icon-btn.wk-more', { type: 'button', onclick: () => menu(w), 'aria-label': t('「{title}」のメニュー', { title: w.title }), title: t('メニュー') }, icon('more', 22)),
       );
     }
 
     function draw() {
       if (!media.length) {
-        root.replaceChildren(empty('album', '写真がまだありません', '旅の写真を追加すると、アルバムやスライドショーを作れます。',
-          h('a.btn.primary', { href: `${base}/album` }, icon('album'), 'アルバムに写真を追加しよう')));
+        root.replaceChildren(empty('album', t('写真がまだありません'), t('旅の写真を追加すると、アルバムやスライドショーを作れます。'),
+          h('a.btn.primary', { href: `${base}/album` }, icon('album'), t('アルバムに写真を追加しよう'))));
         return;
       }
       const nImg = media.filter((m) => m.type === 'image').length;
@@ -135,19 +136,19 @@ export default {
       root.replaceChildren(
         h('section.wk-make',
           h('div.wk-head',
-            h('h2', 'つくる'),
-            h('small.muted', [`写真${nImg}枚`, nVid ? `動画${nVid}本` : null].filter(Boolean).join('・') + 'から')),
+            h('h2', t('つくる')),
+            h('small.muted', nVid ? t('写真{a}枚・動画{b}本から', { a: nImg, b: nVid }) : t('写真{n}枚から', { n: nImg }))),
           h('div.wk-choices',
-            choice(`${base}/book`, 'album', '旅アルバム', '写真から、おしゃれなアルバムを自動で作ります', true),
-            choice(`${base}/slideshow/new`, 'slideshow', 'スライドショー', '写真を選んで、切り替え効果と BGM で上映'),
-            choice(`${base}/vlog/new`, 'vlog', '自分で編集（動画）', '写真と動画を並べて、字幕や BGM を付ける'),
+            choice(`${base}/book`, 'album', t('旅アルバム'), t('写真から、おしゃれなアルバムを自動で作ります'), true),
+            choice(`${base}/slideshow/new`, 'slideshow', t('スライドショー'), t('写真を選んで、切り替え効果と BGM で上映')),
+            choice(`${base}/vlog/new`, 'vlog', t('自分で編集（動画）'), t('写真と動画を並べて、字幕や BGM を付ける')),
           ),
         ),
         h('section.wk-list',
-          h('div.wk-head', h('h2', '作った作品'), works.length ? h('small.muted', `${works.length}件`) : null),
+          h('div.wk-head', h('h2', t('作った作品')), works.length ? h('small.muted', t('{n}件', { n: works.length })) : null),
           works.length
             ? h('ul.wk-items', works.map(row))
-            : h('p.wk-none.muted', 'まだ作品はありません。上のカードから作ってみましょう。'),
+            : h('p.wk-none.muted', t('まだ作品はありません。上のカードから作ってみましょう。')),
         ),
       );
     }

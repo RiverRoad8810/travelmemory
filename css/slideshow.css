@@ -19,6 +19,8 @@
 .ss-picker { display: flex; flex-direction: column; gap: 14px; max-height: 70vh; overflow: auto; padding-right: 2px; }
 .ss-day-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; position: sticky; top: 0; z-index: 1;
   background: var(--surface); padding: 4px 0; font-weight: 700; font-size: 13px; }
+.ss-day-head { flex-wrap: wrap; }
+.ss-day-head > span { min-width: 0; overflow-wrap: anywhere; }
 .ss-day-head .btn { margin-left: auto; }
 .ss-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
 .ss-tile { position: relative; aspect-ratio: 1; padding: 0; border: 0; border-radius: var(--radius-sm); overflow: hidden; cursor: pointer;
@@ -199,6 +201,13 @@
   .ss-player:not(.idle) .ss-caption { transform: translateY(-84px); }
   .ss-top { padding-left: 16px; }
 }
+/* 日本語以外: 長い単語で横にはみ出さないよう折り返し、字間を詰める */
+.ss-caption-text, .ss-title-main, .ss-title-kicker, .ss-title-sub, .ss-end-title { overflow-wrap: anywhere; }
+:root:not(:lang(ja)) .ss-title-main { letter-spacing: .02em; }
+:root:not(:lang(ja)) .ss-caption-text { letter-spacing: .01em; }
+:root:not(:lang(ja)) .ss-title-kicker { letter-spacing: .3em; text-indent: .3em; }
+:root:not(:lang(ja)) .ss-end-title { letter-spacing: .12em; text-indent: .12em; }
+
 @media (prefers-reduced-motion: reduce) {
   .ss-caption-in, .ss-title-inner > * { animation: none; }
 }

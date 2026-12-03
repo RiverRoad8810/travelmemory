@@ -2,19 +2,22 @@
 //
 // planMovie() が返す clips はエディタの Clip と同じ形。日付カードは kind:'text' のクリップ
 //   {id, kind:'text', mediaId:null, text, duration, transition, caption:'', captionPos, motion:'none', start:0, end:0}
+// タイトル・日付カード・エンディングの文字は「作成したときの表示言語」で作る（保存後は利用者が自由に編集する）
 import { buildTimeline, knownDuration } from './engine.js';
+import { t as tr, lang } from '../../i18n.js';
+import { fmtDate } from '../../ui.js';
 
 /** 雰囲気ごとのテンポ */
 export const MOODS = {
-  pop:   { label: 'ポップ',   photo: 2.5, photoMin: 1.8, photoMax: 4.2, video: 3.0, text: 2.2 },
-  calm:  { label: 'しっとり', photo: 3.4, photoMin: 2.6, photoMax: 5.5, video: 3.6, text: 2.8 },
-  genki: { label: '元気',     photo: 1.9, photoMin: 1.3, photoMax: 3.2, video: 2.6, text: 1.8 },
+  pop:   { label: tr('ポップ'),   photo: 2.5, photoMin: 1.8, photoMax: 4.2, video: 3.0, text: 2.2 },
+  calm:  { label: tr('しっとり'), photo: 3.4, photoMin: 2.6, photoMax: 5.5, video: 3.6, text: 2.8 },
+  genki: { label: tr('元気'),     photo: 1.9, photoMin: 1.3, photoMax: 3.2, video: 2.6, text: 1.8 },
 };
 export const LENGTHS = [30, 60, 90];
 const DUP_SEC = 4;          // これ以内に続けて撮った写真は「ほぼ同じ」とみなす
 const CAPTION_MAX = 24;
 const ROUTE_MAX = 3;
-const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
+const SEP = lang === 'ja' ? '・' : ' · '; // i18n-ok
 
 const pad = (n) => String(n).padStart(2, '0');
 /** Date → 'YYYY-MM-DD'（ローカル時刻） */
@@ -26,8 +29,7 @@ function dayDiff(a, b) {
   return Math.round((new Date(a + 'T00:00:00') - new Date(b + 'T00:00:00')) / 864e5);
 }
 function shortDate(d) {
-  const dt = new Date(d + 'T00:00:00');
-  return `${dt.getMonth() + 1}/${dt.getDate()}(${WEEK[dt.getDay()]})`;
+  return fmtDate(d); // ja: 12/2(火) / en: Tue, 12/2
 }
 const timeOf = (m) => m.takenAt || m.createdAt || '';
 const ms = (m) => { const t = Date.parse(timeOf(m)); return Number.isFinite(t) ? t : 0; };
@@ -167,11 +169,11 @@ export function captionFor(m, entries, usedEntries) {
 /** エンディングの数字 「3日間・12スポット・写真86枚」 */
 export function statsLine({ nDays, nSpots, nPhotos, nVideos }) {
   return [
-    nDays ? `${nDays}日間` : null,
-    nSpots ? `${nSpots}スポット` : null,
-    nPhotos ? `写真${nPhotos}枚` : null,
-    nVideos ? `動画${nVideos}本` : null,
-  ].filter(Boolean).join('・');
+    nDays ? tr('{n}日間', { n: nDays }) : null,
+    nSpots ? tr('{n}スポット', { n: nSpots }) : null,
+    nPhotos ? tr('写真{n}枚', { n: nPhotos }) : null,
+    nVideos ? tr('動画{n}本', { n: nVideos }) : null,
+  ].filter(Boolean).join(SEP);
 }
 
 /** 切り替え（雰囲気ごと）。i はクリップの通し番号 */
@@ -213,7 +215,7 @@ export function planMovie({ trip, tripDays = [], media, plans = [], entries = []
   const settings = {
     aspect, style: mood,
     titleOn: true, titleText: titleText || trip?.title || '',
-    endOn: true, endText: ['また行こう！', statsLine(stats)].filter(Boolean).join('\n'),
+    endOn: true, endText: [tr('また行こう！'), statsLine(stats)].filter(Boolean).join('\n'),
     bgmVolume: 0.6, keepAudio: true, videoVolume: mood === 'calm' ? 0.5 : 0.8,
   };
 

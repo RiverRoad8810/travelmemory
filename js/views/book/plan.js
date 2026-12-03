@@ -18,8 +18,11 @@
 //   写真 3〜4 枚のページの次は「休み」ページ（写真 1 枚・日記・ルート）
 import { uid as dbUid } from '../../db.js';
 import { totalJPY } from '../money.js';
+import { t, lang } from '../../i18n.js';
+import { fmtDate } from '../../ui.js';
 
-export const MOODS = { best: '最高', fun: '楽しい', relax: 'のんびり', yum: 'おいしい', wow: '感動', tired: 'つかれた', sad: 'かなしい' };
+// 保存データ（日本語のまま保存し、表示側で t() に通す）。動的キー: 最高 / 楽しい / のんびり / おいしい / 感動 / つかれた / かなしい
+export const MOODS = { best: '最高', fun: '楽しい', relax: 'のんびり', yum: 'おいしい', wow: '感動', tired: 'つかれた', sad: 'かなしい' }; // i18n-ok
 const EMOJI_MOOD = { '😆': 'best', '😊': 'fun', '😌': 'relax', '😋': 'yum', '🤩': 'wow', '😴': 'tired', '😢': 'sad' };
 /** 古いデータは絵文字で入っていることがある → キーにそろえる */
 export function moodKey(m) {
@@ -30,18 +33,18 @@ export function moodKey(m) {
 
 /** ページ種類の日本語名（エディタ用） */
 export const PAGE_LABELS = {
-  cover: '表紙', contents: '目次', day: '日のはじまり', photo1: '写真1枚', photo2: '写真2枚', photo3: '写真3枚',
-  photo4: '写真4枚', journal: '日記', route: 'ルート', summary: 'まとめ', back: '裏表紙',
+  cover: t('表紙'), contents: t('目次'), day: t('日のはじまり'), photo1: t('写真1枚'), photo2: t('写真2枚'), photo3: t('写真3枚'),
+  photo4: t('写真4枚'), journal: t('日記'), route: t('ルート'), summary: t('まとめ'), back: t('裏表紙'),
 };
 /** 写真ページのレイアウト（枚数ごと） */
 export const LAYOUTS = [
-  { type: 'photo1', variant: 'framed', count: 1, label: '1枚・フチあり' },
-  { type: 'photo1', variant: 'full', count: 1, label: '1枚・全面' },
-  { type: 'photo2', variant: 'side', count: 2, label: '2枚・横並び' },
-  { type: 'photo2', variant: 'stagger', count: 2, label: '2枚・ずらし' },
-  { type: 'photo3', variant: 'bigTop', count: 3, label: '3枚・上を大きく' },
-  { type: 'photo3', variant: 'tallLeft', count: 3, label: '3枚・左を縦長' },
-  { type: 'photo4', variant: 'grid', count: 4, label: '4枚・グリッド' },
+  { type: 'photo1', variant: 'framed', count: 1, label: t('1枚・フチあり') },
+  { type: 'photo1', variant: 'full', count: 1, label: t('1枚・全面') },
+  { type: 'photo2', variant: 'side', count: 2, label: t('2枚・横並び') },
+  { type: 'photo2', variant: 'stagger', count: 2, label: t('2枚・ずらし') },
+  { type: 'photo3', variant: 'bigTop', count: 3, label: t('3枚・上を大きく') },
+  { type: 'photo3', variant: 'tallLeft', count: 3, label: t('3枚・左を縦長') },
+  { type: 'photo4', variant: 'grid', count: 4, label: t('4枚・グリッド') },
 ];
 const PHOTO_TYPES = new Set(['photo1', 'photo2', 'photo3', 'photo4']);
 export const isPhotoPage = (p) => PHOTO_TYPES.has(p?.type);
@@ -53,14 +56,15 @@ const MAX_DAY_PAGES = 8;
 const MAX_PHOTO_PAGES_DAY = 6;
 const DUP_MS = 10_000;
 const OUTSIDE_DAYS = 7; // 旅程の前後この日数までは「出発前」「帰ったあと」に入れる。それより離れた写真は使わない
-const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
+/** 地名などを並べるときの区切り */
+const SEP = { ja: '・', 'zh-Hant': '、', 'zh-Hans': '、' }[lang] || ', '; // i18n-ok
 
 // ---------------- 小さな道具 ----------------
 const pad = (n) => String(n).padStart(2, '0');
 function ymdOf(d) { const t = new Date(d); return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; }
 const tms = (m) => { const t = Date.parse(m.takenAt || m.createdAt || ''); return Number.isFinite(t) ? t : 0; };
 const dayNum = (s) => Math.round(Date.parse(s + 'T00:00:00') / 864e5);
-function shortDate(s) { const d = new Date(s + 'T00:00:00'); return `${d.getMonth() + 1}/${d.getDate()}(${WEEK[d.getDay()]})`; }
+function shortDate(s) { return fmtDate(s + 'T00:00:00', 'short'); }
 function tripDayList(trip) {
   if (!trip?.startDate) return [];
   const out = [];
@@ -154,13 +158,13 @@ export function groupDays(photos, trip, useTrip = checkPhotoDates({ trip, media:
     for (const m of photos) { const d = ymdOf(tms(m)); if (!map.has(d)) map.set(d, []); map.get(d).push(m); }
     const keys = [...map.keys()].sort();
     const base = keys.length ? dayNum(keys[0]) : 0;
-    return keys.map((d) => { const i = dayNum(d) - base + 1; return { key: d, date: d, label: `${i}日目`, index: i, photos: map.get(d) }; });
+    return keys.map((d) => { const i = dayNum(d) - base + 1; return { key: d, date: d, label: t('{n}日目', { n: i }), index: i, photos: map.get(d) }; });
   };
   if (!useTrip) return byDate();
   const first = dayNum(days[0]), last = dayNum(days.at(-1));
-  const out = days.map((d, i) => ({ key: d, date: d, label: `${i + 1}日目`, index: i + 1, photos: [] }));
-  const before = { key: 'before', date: '', label: '出発前', index: null, photos: [] };
-  const after = { key: 'after', date: '', label: '帰ったあと', index: null, photos: [] };
+  const out = days.map((d, i) => ({ key: d, date: d, label: t('{n}日目', { n: i + 1 }), index: i + 1, photos: [] }));
+  const before = { key: 'before', date: '', label: t('出発前'), index: null, photos: [] };
+  const after = { key: 'after', date: '', label: t('帰ったあと'), index: null, photos: [] };
   for (const m of photos) {
     const d = ymdOf(tms(m)), n = dayNum(d);
     if (n < first) { if (first - n <= OUTSIDE_DAYS) before.photos.push(m); }
@@ -319,7 +323,7 @@ export function planBook({ trip = {}, media = [], plans = [], entries = [], expe
     for (let j = 0; j < usedGroups.length; j += k) {
       const part = usedGroups.slice(j, j + k);
       const a = part[0], z = part.at(-1);
-      const range = a.index && z.index && a !== z ? `${a.index}〜${z.index}日目` : part.map((g) => g.label).join('・');
+      const range = a.index && z.index && a !== z ? t('{a}〜{b}日目', { a: a.index, b: z.index }) : part.map((g) => g.label).join(SEP);
       merged.push({
         key: a.key, date: a.date, dates: part.flatMap((g) => g.dates), index: a.index, label: part.length > 1 ? range : a.label,
         photos: part.flatMap((g) => g.photos), hasText: part.some((g) => g.hasText),
@@ -354,7 +358,7 @@ export function planBook({ trip = {}, media = [], plans = [], entries = [], expe
   const pages = [];
   const coverPage = {
     id: mk(), type: 'cover', mediaIds: cover ? [cover.id] : [], focus: {}, captions: cover ? captionsOf([cover]) : {},
-    title: trip.title || '旅の思い出', subtitle: trip.destination || '', // subtitle = 地名（日付は描画側が旅程から出す）
+    title: trip.title || t('旅の思い出'), subtitle: trip.destination || '', // subtitle = 地名（日付は描画側が旅程から出す）
     meta: { place: trip.destination || '', dateRange: range },
   };
   pages.push(coverPage);
@@ -371,7 +375,7 @@ export function planBook({ trip = {}, media = [], plans = [], entries = [], expe
     for (let j = pages.length - 1; j >= 0; j--) if (isFullBleed(pages[j])) { sinceFull = pages.length - j; break; }
     const opener = sinceFull < 4 ? null : pool.slice().sort((a, b) => openerScore(b) - openerScore(a))[0] || null;
     // 地名は観光・食事などを優先（移動・宿泊の駅やホテルは最後に）
-    const sights = ps.filter((p) => !['移動', '宿泊'].includes(p.category));
+    const sights = ps.filter((p) => !['移動', '宿泊'].includes(p.category)); // i18n-ok（保存データのカテゴリ）
     const placeNames = uniq([...sights.map((p) => p.place || p.title), ...es.map((e) => e.place), ...ps.map((p) => p.place || p.title)]).slice(0, 3);
     // 地名が無い日の見出し: 1 日だけの旅・最初の日は旅先 → よく出るタグ・キャプション → 空（「n日目」は描画側の DAY n と重なるので使わない）
     const fallbackTitle = () => {
@@ -382,7 +386,7 @@ export function planBook({ trip = {}, media = [], plans = [], entries = [], expe
       id: mk(), type: 'day', day: g.date || undefined, dayIndex: g.index || undefined,
       mediaIds: opener ? [opener.id] : [], focus: {}, captions: opener ? captionsOf([opener]) : {},
       // DAY n と日付は描画側が出すので、title は地名（出発前・帰ったあとは見出し）
-      title: g.index ? (placeNames.join('・') || fallbackTitle()) : g.label, subtitle: g.index ? '' : placeNames.join('・'),
+      title: g.index ? (placeNames.join(SEP) || fallbackTitle()) : g.label, subtitle: g.index ? '' : placeNames.join(SEP),
       meta: { place: placeNames[0] || '', label: g.label },
     };
     pages.push(openerPage);
@@ -581,25 +585,25 @@ export function newPhotoPage(mediaList, near = {}, uid = dbUid) {
 export function auditBook(pages) {
   const out = [];
   const n = (p) => p.mediaIds?.length || 0;
-  if (pages.length > MAX_PAGES) out.push(`ページ数 ${pages.length} > ${MAX_PAGES}`);
-  if (pages[0]?.type !== 'cover') out.push('先頭が表紙でない');
-  if (pages[1]?.type !== 'contents') out.push('2 ページ目が目次でない');
-  if (pages.at(-2)?.type !== 'summary' || pages.at(-1)?.type !== 'back') out.push('最後がまとめ → 裏表紙でない');
+  if (pages.length > MAX_PAGES) out.push(`ページ数 ${pages.length} > ${MAX_PAGES}`); // i18n-ok（点検用・画面に出ない）
+  if (pages[0]?.type !== 'cover') out.push('先頭が表紙でない'); // i18n-ok（点検用・画面に出ない）
+  if (pages[1]?.type !== 'contents') out.push('2 ページ目が目次でない'); // i18n-ok（点検用・画面に出ない）
+  if (pages.at(-2)?.type !== 'summary' || pages.at(-1)?.type !== 'back') out.push('最後がまとめ → 裏表紙でない'); // i18n-ok（点検用・画面に出ない）
   let lastFull = -Infinity, lastFullType = '';
   const perDay = {};
   pages.forEach((p, i) => {
-    if (i && pages[i - 1].type === p.type) out.push(`${i + 1}: 同じ種類が連続 (${p.type})`);
-    if (i >= 3) { const s = pages.slice(i - 3, i + 1).reduce((a, q) => a + n(q), 0); if (s > 10) out.push(`${i - 2}-${i + 1}: 4 ページで写真 ${s} 枚`); }
+    if (i && pages[i - 1].type === p.type) out.push(`${i + 1}: 同じ種類が連続 (${p.type})`); // i18n-ok（点検用・画面に出ない）
+    if (i >= 3) { const s = pages.slice(i - 3, i + 1).reduce((a, q) => a + n(q), 0); if (s > 10) out.push(`${i - 2}-${i + 1}: 4 ページで写真 ${s} 枚`); } // i18n-ok（点検用・画面に出ない）
     if (isFullBleed(p)) {
-      if (i - lastFull < 4) out.push(`${i + 1}: 全面写真が近すぎる（${i - lastFull} ページ差${p.type === 'day' && lastFullType === 'day' ? '・扉どうし＝短い日' : ''}）`);
+      if (i - lastFull < 4) out.push(`${i + 1}: 全面写真が近すぎる（${i - lastFull} ページ差${p.type === 'day' && lastFullType === 'day' ? '・扉どうし＝短い日' : ''}）`); // i18n-ok（点検用・画面に出ない）
       lastFull = i; lastFullType = p.type;
     }
     if (i && isPhotoPage(pages[i - 1]) && n(pages[i - 1]) >= 3 && !(p.type === 'photo1' || p.type === 'journal' || p.type === 'route' || p.type === 'day' || p.type === 'summary'))
-      out.push(`${i + 1}: 写真の多いページの次が休みページでない (${p.type})`);
-    if (isPhotoPage(p) && n(p) !== photoCountOf(p.type)) out.push(`${i + 1}: 枚数とレイアウトが合わない`);
+      out.push(`${i + 1}: 写真の多いページの次が休みページでない (${p.type})`); // i18n-ok（点検用・画面に出ない）
+    if (isPhotoPage(p) && n(p) !== photoCountOf(p.type)) out.push(`${i + 1}: 枚数とレイアウトが合わない`); // i18n-ok（点検用・画面に出ない）
     const key = p.day || (p.type === 'day' ? p.title : null);
     if (key && !['cover', 'contents', 'summary', 'back'].includes(p.type)) perDay[key] = (perDay[key] || 0) + 1;
   });
-  for (const [k, c] of Object.entries(perDay)) if (c > MAX_DAY_PAGES) out.push(`${k}: 1 日 ${c} ページ`);
+  for (const [k, c] of Object.entries(perDay)) if (c > MAX_DAY_PAGES) out.push(`${k}: 1 日 ${c} ページ`); // i18n-ok（点検用・画面に出ない）
   return out;
 }

@@ -2,11 +2,13 @@
 // 1 ページ = 1 枚の JPEG（/DCTDecode でそのまま埋め込む）を全面に描く。
 // 大きな文字列を作らず、Uint8Array の部品を Blob にまとめる。
 
+import { t, locale } from '../../i18n.js';
+
 const enc = new TextEncoder();
 
 /** JPEG の SOF マーカーから幅・高さ・色成分数を読む */
 export function jpegInfo(bytes) {
-  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) throw new Error('JPEG ではありません');
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) throw new Error(t('JPEG ではありません'));
   let i = 2;
   while (i + 9 < bytes.length) {
     if (bytes[i] !== 0xff) { i++; continue; }
@@ -25,7 +27,7 @@ export function jpegInfo(bytes) {
     if (marker === 0xda) break; // 画像データの開始より前に SOF があるはず
     i += 2 + len;
   }
-  throw new Error('JPEG の大きさを読み取れませんでした');
+  throw new Error(t('JPEG の大きさを読み取れませんでした'));
 }
 
 /** PDF の文字列（日本語可）: UTF-16BE の 16 進表記 */
@@ -70,11 +72,11 @@ export async function makePdf(jpegBlobs, { widthPt = 576, heightPt = 720, title 
   push('%PDF-1.4\n');
   push(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a])); // バイナリを含む印
 
-  begin(1); push('<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+  begin(1); push(`<< /Type /Catalog /Pages 2 0 R /Lang (${locale}) >>\nendobj\n`);
   begin(2);
   push(`<< /Type /Pages /Count ${n} /Kids [${Array.from({ length: n }, (_, i) => `${pageObj(i)} 0 R`).join(' ')}] >>\nendobj\n`);
   begin(3);
-  push(`<< /Title ${pdfText(title || '旅アルバム')} /Producer ${pdfText('TravelMemory')} /CreationDate ${pdfDate()} >>\nendobj\n`);
+  push(`<< /Title ${pdfText(title || t('旅アルバム'))} /Producer ${pdfText('TravelMemory')} /CreationDate ${pdfDate()} >>\nendobj\n`);
 
   for (let i = 0; i < n; i++) {
     const bytes = new Uint8Array(await jpegBlobs[i].arrayBuffer());

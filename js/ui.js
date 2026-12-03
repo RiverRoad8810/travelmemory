@@ -1,4 +1,5 @@
 // UI ヘルパー（全機能共通）
+import { locale, t as tr } from './i18n.js';
 
 // ネイティブの append/prepend/replaceChildren/after/before は null を "null" 文字列として描画してしまう。
 // `cond ? el : null` を安全に渡せるよう、null/undefined/false を無視するようにする。
@@ -66,6 +67,7 @@ const ICONS = {
   sparkle: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z',
   plane: 'M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z',
   info: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-4M12 8h.01',
+  globe: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20',
   play: 'M6 4l14 8-14 8z',
   pause: 'M6 4h4v16H6zM14 4h4v16h-4z',
   heart: 'M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z',
@@ -131,7 +133,7 @@ export function modal({ title, content, actions = [], wide = false, onClose } = 
     if (all[all.length - 1] === overlay) { e.stopImmediatePropagation(); close(); } // 一番上のモーダルだけ閉じる
   };
   const box = h('div.modal' + (wide ? '.wide' : ''),
-    h('div.modal-head', h('h3', title || ''), h('button.icon-btn', { onclick: close, 'aria-label': '閉じる' }, icon('close'))),
+    h('div.modal-head', h('h3', title || ''), h('button.icon-btn', { onclick: close, 'aria-label': tr('閉じる') }, icon('close'))),
     h('div.modal-body', content),
     actions.length ? h('div.modal-foot', actions.map((a) => h('button.btn' + (a.primary ? '.primary' : '') + (a.danger ? '.danger' : ''), {
       onclick: async () => { const r = await a.onClick?.(close); if (r !== false) close(); },
@@ -144,13 +146,13 @@ export function modal({ title, content, actions = [], wide = false, onClose } = 
   return { el: box, close };
 }
 
-export function confirmDialog(message, { okLabel = '削除', danger = true } = {}) {
+export function confirmDialog(message, { okLabel = tr('削除'), danger = true } = {}) {
   return new Promise((resolve) => {
     let ok = false;
     modal({
-      title: '確認', content: h('p', message),
+      title: tr('確認'), content: h('p', message),
       actions: [
-        { label: 'キャンセル' },
+        { label: tr('キャンセル') },
         { label: okLabel, danger, primary: !danger, onClick: () => { ok = true; } },
       ],
       onClose: () => resolve(ok),
@@ -186,13 +188,25 @@ export function pickFiles({ accept = 'image/*,video/*', multiple = true } = {}) 
   });
 }
 
-// ---- 日付 ----
-export const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
-/** 'YYYY-MM-DD' -> '12/2(火)' */
-export function fmtDate(d) {
+// ---- 日付（表示言語に合わせる: i18n.js の locale） ----
+const toDate = (d) => (typeof d === 'string' && d.length === 10 ? new Date(d + 'T00:00:00') : new Date(d));
+const DF = {
+  short: new Intl.DateTimeFormat(locale, { month: 'numeric', day: 'numeric', weekday: 'short' }),
+  long: new Intl.DateTimeFormat(locale, { month: 'long', day: 'numeric', weekday: 'short' }),
+  ymd: new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'numeric', day: 'numeric' }),
+  md: new Intl.DateTimeFormat(locale, { month: 'numeric', day: 'numeric' }),
+};
+/** 曜日の短い表記（日曜始まり）。日本語なら ['日','月',…] */
+export const WEEK = Array.from({ length: 7 }, (_, i) => new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(new Date(2024, 0, 7 + i)));
+/**
+ * 日付の表示。'YYYY-MM-DD' / ISO / Date を受け付ける
+ *   short（既定）: 12/2(火) ・ Tue, 12/2   long: 12月2日(火) ・ Tue, December 2
+ *   ymd: 2026/12/2 ・ 12/2/2026            md: 12/2
+ */
+export function fmtDate(d, style = 'short') {
   if (!d) return '';
-  const dt = typeof d === 'string' && d.length === 10 ? new Date(d + 'T00:00:00') : new Date(d);
-  return `${dt.getMonth() + 1}/${dt.getDate()}(${WEEK[dt.getDay()]})`;
+  const dt = toDate(d);
+  return isNaN(dt) ? '' : (DF[style] || DF.short).format(dt);
 }
 export function fmtDateTime(d) {
   const dt = new Date(d);
@@ -211,7 +225,7 @@ export function tripDays(trip) {
   for (let d = new Date(trip.startDate + 'T00:00:00'); d <= end && out.length < 60; d.setDate(d.getDate() + 1)) out.push(ymd(d));
   return out;
 }
-export function yen(n) { return n == null || n === '' ? '' : '¥' + Number(n).toLocaleString('ja-JP'); }
+export function yen(n) { return n == null || n === '' ? '' : '¥' + Number(n).toLocaleString(locale); }
 export function fmtDuration(sec) {
   sec = Math.max(0, Math.round(sec || 0));
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;

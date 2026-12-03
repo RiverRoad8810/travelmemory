@@ -2,15 +2,17 @@
 import { db, onChange } from '../db.js';
 import { h, icon, modal, field, confirmDialog, toast, pickFiles, fmtDate, tripDays, ymd, yen } from '../ui.js';
 import { shareFile, copyText, saveOrShare } from '../native.js';
+import { t, lang, locale, cjkFallback } from '../i18n.js';
 
-/** カテゴリ（計画タブと共通。色は css/planner.css の --pl-cat-<slug> を使う） */
+/** カテゴリ（計画タブと共通。色は css/planner.css の --pl-cat-<slug> を使う）。key は保存値（日本語のまま）で、表示は t(c.key)
+ *  動的キー: '観光' '食事' '移動' '宿泊' '買い物' 'その他'（辞書 locales/<言語>/plan.js に登録済み） */
 const CATS = [
-  { key: '観光', slug: 'sight', icon: 'camera' },
-  { key: '食事', slug: 'food', icon: 'food' },
-  { key: '移動', slug: 'move', icon: 'train' },
-  { key: '宿泊', slug: 'stay', icon: 'bed' },
-  { key: '買い物', slug: 'shop', icon: 'bag' },
-  { key: 'その他', slug: 'other', icon: 'tag' },
+  { key: '観光', slug: 'sight', icon: 'camera' }, // i18n-ok
+  { key: '食事', slug: 'food', icon: 'food' }, // i18n-ok
+  { key: '移動', slug: 'move', icon: 'train' }, // i18n-ok
+  { key: '宿泊', slug: 'stay', icon: 'bed' }, // i18n-ok
+  { key: '買い物', slug: 'shop', icon: 'bag' }, // i18n-ok
+  { key: 'その他', slug: 'other', icon: 'tag' }, // i18n-ok
 ];
 const catOf = (name) => CATS.find((c) => c.key === name) || CATS[CATS.length - 1];
 /** カテゴリ色のタイル + SVG アイコン（.mn-cat-<slug> で --cat を設定） */
@@ -22,13 +24,13 @@ const colorVar = (c) => `var(--mn-c-${COLORS.includes(c) ? c : 'coral'})`;
 
 /** よく使う通貨 */
 const PRESETS = [
-  ['USD', '米ドル'], ['EUR', 'ユーロ'], ['KRW', '韓国ウォン'], ['TWD', '台湾ドル'], ['THB', 'タイバーツ'],
-  ['CNY', '人民元'], ['HKD', '香港ドル'], ['SGD', 'シンガポールドル'], ['GBP', '英ポンド'], ['AUD', '豪ドル'],
+  ['USD', t('米ドル')], ['EUR', t('ユーロ')], ['KRW', t('韓国ウォン')], ['TWD', t('台湾ドル')], ['THB', t('タイバーツ')],
+  ['CNY', t('人民元')], ['HKD', t('香港ドル')], ['SGD', t('シンガポールドル')], ['GBP', t('英ポンド')], ['AUD', t('豪ドル')],
 ];
 const currencyName = (code) => PRESETS.find(([c]) => c === code)?.[1] || '';
 
 /** メンバー未設定の旅は「わたし」1 人（id 固定なので後からメンバーを足しても支出はそのまま） */
-const DEFAULT_MEMBERS = [{ id: 'me', name: 'わたし', color: 'coral' }];
+const DEFAULT_MEMBERS = [{ id: 'me', name: t('わたし'), color: 'coral' }];
 
 // ================= 計算（純粋関数。node でも動く） =================
 
@@ -94,12 +96,12 @@ export function settle(members, expenses, currencies = []) {
 /** 入力文字列 → 数値（全角数字・カンマ可）。不正なら NaN */
 export function parseAmount(s) {
   const t = String(s ?? '').replace(/[０-９．]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
-    .replace(/[,，\s円¥￥]/g, '');
+    .replace(/[,，\s円¥￥]/g, ''); // i18n-ok
   if (!/^\d*\.?\d+$|^\d+\.$/.test(t)) return NaN;
   return Number(t);
 }
 
-const fmtNum = (n) => Number(n).toLocaleString('ja-JP', { maximumFractionDigits: 2 });
+const fmtNum = (n) => Number(n).toLocaleString(locale, { maximumFractionDigits: 2 });
 const fmtForeign = (amount, code) => `${fmtNum(amount)} ${code}`;
 
 // ================= 共有用の画像カード（canvas）。計画タブの「しおり」でも使う =================
@@ -129,8 +131,13 @@ export const CARD_ICONS = {
   wallet: 'M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3M3 7h16a2 2 0 0 1 2 2v3h-5a2 2 0 0 0 0 4h5M16 14h.01',
   check: 'M20 6 9 17l-5-5',
 };
-const CARD_FAMILY = '"M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif';
+// 中国語・韓国語では同梱の日本語フォント（日本の字形・ハングルなし）を使わず、端末の中国語/韓国語フォントで描く
+const CARD_FAMILY = /^(zh|ko)/.test(lang)
+  ? `${cjkFallback('sans').slice(2)}, sans-serif`
+  : `"M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI"${cjkFallback('sans')}, sans-serif`;
 export const cardFont = (weight, px) => `${weight} ${px}px ${CARD_FAMILY}`;
+/** 単語の区切りで折り返す言語（英語・韓国語）。日本語・中国語は 1 文字ずつ */
+const WORD_WRAP = lang === 'en' || lang === 'ko';
 
 /** 同梱の丸ゴシック（500 / 800）を読み込んでから描く（失敗しても代替フォントで描ける） */
 export async function cardFontsReady() {
@@ -203,16 +210,34 @@ export function fitText(g, text, maxW) {
   return chars.join('') + '…';
 }
 
-/** 文字単位で折り返す（日本語向け。英単語の途中でも折る）。maxLines を超えた分は「…」 */
+/** 指定サイズで収まらなければ minPx まで文字を小さくし、それでも長ければ「…」（g.font を設定して文字列を返す） */
+export function fitFont(g, text, maxW, weight, px, minPx = Math.round(px * 0.7)) {
+  let size = px;
+  g.font = cardFont(weight, size);
+  while (size > minPx && g.measureText(String(text ?? '')).width > maxW) { size -= 2; g.font = cardFont(weight, size); }
+  return fitText(g, text, maxW);
+}
+
+/** 折り返す。日本語・中国語は文字単位、英語・韓国語は単語単位（1 語が長すぎるときだけ語の途中で折る）。maxLines を超えた分は「…」 */
 export function wrapText(g, text, maxW, maxLines = 99) {
   const lines = [];
+  const fits = (s) => g.measureText(s).width <= maxW;
   for (const para of String(text ?? '').split('\n')) {
     let cur = '';
-    for (const ch of para) {
-      if (cur && g.measureText(cur + ch).width > maxW) { lines.push(cur); cur = ch.trimStart(); }
-      else cur += ch;
+    const tokens = WORD_WRAP ? (para.match(/\S+\s*|\s+/g) || ['']) : [...para];
+    for (const tok of tokens) {
+      if (!cur || fits(cur + tok.trimEnd())) { cur += tok; continue; }
+      lines.push(cur.trimEnd());
+      cur = tok.trimStart();
+      // 1 語だけで幅を超える場合は文字単位で折る
+      while (WORD_WRAP && cur && !fits(cur.trimEnd())) {
+        let part = '';
+        for (const ch of cur) { if (part && !fits(part + ch)) break; part += ch; }
+        lines.push(part);
+        cur = cur.slice(part.length);
+      }
     }
-    lines.push(cur);
+    lines.push(cur.trimEnd());
   }
   if (lines.length > maxLines) {
     const keep = lines.slice(0, maxLines);
@@ -242,8 +267,7 @@ export function cardDecor(g, w) {
 export const CARD_FOOTER_H = 120;
 /** フッター「TravelMemory でつくりました」（y はフッター領域の上端） */
 export function cardFooter(g, w, y) {
-  g.font = cardFont(800, 28);
-  const text = 'TravelMemory でつくりました';
+  const text = fitFont(g, t('TravelMemory でつくりました'), w - 200, 800, 28);
   const tw = g.measureText(text).width;
   const logo = 48, gap = 14;
   const x = (w - (logo + gap + tw)) / 2;
@@ -255,8 +279,8 @@ export function cardFooter(g, w, y) {
   g.textBaseline = 'alphabetic';
 }
 
-export const canvasToPNG = (c) => new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('画像を作れませんでした'))), 'image/png'));
-export const safeName = (s) => String(s || '旅').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40);
+export const canvasToPNG = (c) => new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error(t('画像を作れませんでした')))), 'image/png'));
+export const safeName = (s) => String(s || t('旅')).replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40);
 
 /**
  * 画像のプレビュー → 「送る」（共有シート）/「保存」。複数枚なら 1 枚ずつ送る（共有シートはタップごとにしか開けないため）。
@@ -267,30 +291,30 @@ export function previewShare(openModal, { title, blobs, fileBase, shareTitle, te
   const names = blobs.map((_, i) => `${fileBase}${blobs.length > 1 ? `-${i + 1}` : ''}.png`);
   let next = 0;
   const multi = blobs.length > 1;
-  const label = () => (multi ? `送る（${next + 1}/${blobs.length}枚目）` : '送る');
+  const label = () => (multi ? t('送る（{i}/{n}枚目）', { i: next + 1, n: blobs.length }) : t('送る'));
   const m = openModal({
     title,
     content: h('div.mn-share',
-      h('p.hint.mn-share-hint', icon('shield', 14), hint || '写真は使わず文字だけの画像です。位置情報は含まれません。'),
-      multi ? h('p.hint', `長いので ${blobs.length} 枚に分けました。「送る」を押すたびに 1 枚ずつ送れます。`) : null,
-      h('div.mn-share-imgs', urls.map((u, i) => h('img.mn-share-img', { src: u, alt: `${title}（${i + 1}枚目）`, loading: 'lazy' }))),
+      h('p.hint.mn-share-hint', icon('shield', 14), hint || t('写真は使わず文字だけの画像です。位置情報は含まれません。')),
+      multi ? h('p.hint', t('長いので {n} 枚に分けました。「送る」を押すたびに 1 枚ずつ送れます。', { n: blobs.length })) : null,
+      h('div.mn-share-imgs', urls.map((u, i) => h('img.mn-share-img', { src: u, alt: t('{title}（{i}枚目）', { title, i: i + 1 }), loading: 'lazy' }))),
     ),
     actions: [
-      { label: 'キャンセル' },
+      { label: t('キャンセル') },
       {
-        label: multi ? 'すべて保存' : '保存', onClick: async () => {
+        label: multi ? t('すべて保存') : t('保存'), onClick: async () => {
           try { for (let i = 0; i < blobs.length; i++) await saveOrShare(blobs[i], names[i], { title: shareTitle }); }
-          catch { toast('保存できませんでした'); return false; }
-          toast(multi ? `${blobs.length} 枚の画像を保存しました` : '画像を保存しました');
+          catch { toast(t('保存できませんでした')); return false; }
+          toast(multi ? t('{n} 枚の画像を保存しました', { n: blobs.length }) : t('画像を保存しました'));
         },
       },
       {
         label: label(), primary: true, onClick: async () => {
           let r;
           try { r = await shareFile(blobs[next], names[next], { title: shareTitle, text }); }
-          catch { toast('送れませんでした'); return false; }
+          catch { toast(t('送れませんでした')); return false; }
           if (r === 'cancelled') return false;
-          if (r === 'saved') toast('共有に対応していないため、画像を保存しました');
+          if (r === 'saved') toast(t('共有に対応していないため、画像を保存しました'));
           next++;
           if (next < blobs.length) {
             const b = m.el.querySelector('.modal-foot .btn.primary');
@@ -306,7 +330,7 @@ export function previewShare(openModal, { title, blobs, fileBase, shareTitle, te
 }
 
 /** 円表記（全角を使わず画像でも詰まらないよう ¥ + 3 桁区切り） */
-const yenTxt = (n) => '¥' + Math.round(Number(n) || 0).toLocaleString('ja-JP');
+const yenTxt = (n) => '¥' + Math.round(Number(n) || 0).toLocaleString(locale);
 
 /** 右向き矢印を線で描く（文字の「→」はフォントによって形が変わるため） */
 function drawArrow(g, x1, x2, y, color, lw = 6) {
@@ -332,7 +356,7 @@ export async function drawSettlementCard(data) {
   const W = CARD_W, P = 64, IW = W - P * 2;
   const { g: mg } = cardCanvas(1, 1);
   mg.font = cardFont(800, 68);
-  const titleLines = wrapText(mg, data.title || '旅', W - P - 300, 3);
+  const titleLines = wrapText(mg, data.title || t('旅'), W - P - 300, 3);
 
   const BAL_H = 124, TR_H = 112, CARD_PAD = 28;
   const nTr = Math.max(1, data.transfers.length);
@@ -346,27 +370,27 @@ export async function drawSettlementCard(data) {
   cardDecor(g, W);
 
   let y = 72;
-  pill(g, 'お金の精算', P, y);
+  pill(g, t('お金の精算'), P, y);
   y += 60 + 34;
   g.fillStyle = PAL.text; g.font = cardFont(800, 68);
   for (const line of titleLines) { y += 70; g.fillText(line, P, y); y += 16; }
   y += 40;
   g.font = cardFont(500, 32); g.fillStyle = PAL.muted;
-  g.fillText(fitText(g, `${data.dateText} 時点・支出 ${data.count}件`, IW), P, y);
+  g.fillText(fitText(g, t('{date} 時点・支出 {n}件', { date: data.dateText, n: data.count }), IW), P, y);
   y += 52;
 
   // 合計
   popBox(g, P, y, IW, 210, { fill: PAL.sun, r: 40 });
-  g.fillStyle = PAL.sunText; g.font = cardFont(800, 34);
-  g.fillText('みんなで使ったお金の合計', P + 44, y + 70);
+  g.fillStyle = PAL.sunText;
+  g.fillText(fitFont(g, t('みんなで使ったお金の合計'), IW - 88 - 120, 800, 34), P + 44, y + 70);
   g.fillStyle = PAL.ink; g.font = cardFont(800, 96);
   g.fillText(fitText(g, yenTxt(data.total), IW - 88), P + 44, y + 172);
   cardIcon(g, 'wallet', P + IW - 128, y + 52, 84, tint(PAL.ink, 0.85), 2);
   y += 230 + 48;
 
   // 立て替え / 負担
-  g.fillStyle = PAL.text; g.font = cardFont(800, 40);
-  g.fillText('それぞれの立て替えと負担', P, y + 40);
+  g.fillStyle = PAL.text;
+  g.fillText(fitFont(g, t('それぞれの立て替えと負担'), IW, 800, 40), P, y + 40);
   y += 64;
   const balH = CARD_PAD * 2 + data.balances.length * BAL_H;
   popBox(g, P, y, IW, balH);
@@ -377,7 +401,7 @@ export async function drawSettlementCard(data) {
       g.beginPath(); g.moveTo(P + 36, ry); g.lineTo(P + IW - 36, ry); g.stroke(); g.restore();
     }
     const right = P + IW - 40;
-    const netLabel = b.net > 0 ? '受け取る' : b.net < 0 ? '払う' : '精算なし';
+    const netLabel = b.net > 0 ? t('受け取る') : b.net < 0 ? t('払う') : t('精算なし');
     const netVal = b.net ? yenTxt(Math.abs(b.net)) : '±0';
     const netColor = b.net > 0 ? PAL.skyText : b.net < 0 ? PAL.accent : PAL.muted;
     g.textAlign = 'right';
@@ -391,13 +415,13 @@ export async function drawSettlementCard(data) {
     g.fillStyle = PAL.text; g.font = cardFont(800, 40);
     g.fillText(fitText(g, b.name, IW - 140 - netW - 30), P + 86, ry + 58);
     g.fillStyle = PAL.muted; g.font = cardFont(500, 28);
-    g.fillText(fitText(g, `立て替え ${yenTxt(b.paid)}・負担 ${yenTxt(b.owed)}`, IW - 300), P + 86, ry + 98);
+    g.fillText(fitText(g, t('立て替え {paid}・負担 {owed}', { paid: yenTxt(b.paid), owed: yenTxt(b.owed) }), IW - 300), P + 86, ry + 98);
   });
   y += balH + 48;
 
   // 送金リスト
-  g.fillStyle = PAL.text; g.font = cardFont(800, 40);
-  g.fillText('だれが・だれに・いくら払う？', P, y + 40);
+  g.fillStyle = PAL.text;
+  g.fillText(fitFont(g, t('だれが・だれに・いくら払う？'), IW, 800, 40), P, y + 40);
   y += 64;
   const trH = CARD_PAD * 2 + nTr * (TR_H + 12) - 12;
   popBox(g, P, y, IW, trH);
@@ -406,8 +430,8 @@ export async function drawSettlementCard(data) {
     const ry = y + CARD_PAD;
     rrectPath(g, x0, ry, rw, TR_H, 28); g.fillStyle = PAL.sky2; g.fill();
     cardIcon(g, 'check', x0 + 30, ry + 32, 48, PAL.skyText, 3);
-    g.fillStyle = PAL.skyText; g.font = cardFont(800, 36);
-    g.fillText('精算は不要です（全員ぴったり）', x0 + 100, ry + 70);
+    g.fillStyle = PAL.skyText;
+    g.fillText(fitFont(g, t('精算は不要です（全員ぴったり）'), rw - 124, 800, 36), x0 + 100, ry + 70);
   }
   data.transfers.forEach((t, i) => {
     const ry = y + CARD_PAD + i * (TR_H + 12);
@@ -449,7 +473,7 @@ export async function shrinkImage(file, max = 1600, quality = 0.8) {
     url = URL.createObjectURL(file);
     src = await new Promise((resolve, reject) => {
       const img = new Image();
-      img.onload = () => resolve(img); img.onerror = () => reject(new Error('画像を読み込めませんでした'));
+      img.onload = () => resolve(img); img.onerror = () => reject(new Error(t('画像を読み込めませんでした')));
       img.src = url;
     });
     w = src.naturalWidth; hgt = src.naturalHeight;
@@ -460,7 +484,7 @@ export async function shrinkImage(file, max = 1600, quality = 0.8) {
     const { c, g } = cardCanvas(cw, ch);
     g.fillStyle = '#ffffff'; g.fillRect(0, 0, cw, ch); // 透過 PNG でも JPEG で黒くならないように
     g.drawImage(src, 0, 0, cw, ch);
-    return await new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('画像を変換できませんでした'))), 'image/jpeg', quality));
+    return await new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error(t('画像を変換できませんでした')))), 'image/jpeg', quality));
   } finally {
     src.close?.();
     if (url) URL.revokeObjectURL(url);
@@ -470,7 +494,7 @@ export async function shrinkImage(file, max = 1600, quality = 0.8) {
 // ================= ビュー =================
 
 export default {
-  id: 'money', title: 'お金', icon: 'wallet',
+  id: 'money', title: t('お金'), icon: 'wallet',
 
   async render(root, ctx) {
     const { trip, tripId } = ctx;
@@ -484,7 +508,7 @@ export default {
     const currencies = () => (Array.isArray(trip.currencies) ? trip.currencies : []);
     const isGroup = () => members().length >= 2;
     const memberOf = (id) => members().find((m) => m.id === id);
-    const nameOf = (id) => memberOf(id)?.name || '（不明）';
+    const nameOf = (id) => memberOf(id)?.name || t('（不明）');
     const jpyOf = (e) => toJPY(e.amount, e.currency, currencies());
 
     // 前回の入力（支払った人・通貨・カテゴリ）を覚えておく
@@ -512,7 +536,7 @@ export default {
       return {
         amount: '', title: '', memo: '',
         payerId: ms.some((m) => m.id === pref.payerId) ? pref.payerId : ms[0].id,
-        category: CATS.some((c) => c.key === pref.category) ? pref.category : '食事',
+        category: CATS.some((c) => c.key === pref.category) ? pref.category : '食事', // i18n-ok
         currency: currencies().some((c) => c.code === pref.currency) ? pref.currency : 'JPY',
         date: defaultDate(),
         split: new Set(ms.map((m) => m.id)),
@@ -529,10 +553,10 @@ export default {
 
     root.append(
       h('div.section-head.mn-head',
-        h('div.mn-head-title', h('h2', 'お金'), headInfo),
+        h('div.mn-head-title', h('h2', t('お金')), headInfo),
         h('div.toolbar',
-          h('button.btn.small.mn-tool', { onclick: editMembers }, icon('edit', 14), 'メンバー'),
-          h('button.btn.small.mn-tool', { onclick: editCurrencies }, icon('wallet', 14), '通貨'),
+          h('button.btn.small.mn-tool', { onclick: editMembers }, icon('edit', 14), t('メンバー')),
+          h('button.btn.small.mn-tool', { onclick: editCurrencies }, icon('wallet', 14), t('通貨')),
         ),
       ),
       membersBar,
@@ -547,7 +571,7 @@ export default {
       const ms = members();
       membersBar.replaceChildren(
         ...ms.map((m) => h('span.mn-member', { style: { '--mc': colorVar(m.color) } }, h('i.mn-dot'), m.name)),
-        isGroup() ? null : h('button.mn-hint-btn', { onclick: editMembers }, icon('plus', 14), '一緒に行く人を追加すると割り勘できます'),
+        isGroup() ? null : h('button.mn-hint-btn', { onclick: editMembers }, icon('plus', 14), t('一緒に行く人を追加すると割り勘できます')),
       );
     }
 
@@ -573,19 +597,19 @@ export default {
 
       sumEl.classList.toggle('over', over);
       sumEl.replaceChildren(
-        h('div.mn-card-head', h('h3', '予算と実績')),
+        h('div.mn-card-head', h('h3', t('予算と実績'))),
         h('div.mn-stats',
-          h('div.stat.sun', '予算', h('b', hasBudget ? yen(budget) : '—')),
-          h('div.stat.sky', '予定', h('b', yen(planned))),
-          h('div.stat.coral' + (over ? '.mn-over' : ''), '実績', h('b', yen(actual))),
+          h('div.stat.sun', t('予算'), h('b', hasBudget ? yen(budget) : '—')),
+          h('div.stat.sky', t('予定'), h('b', yen(planned))),
+          h('div.stat.coral' + (over ? '.mn-over' : ''), t('実績'), h('b', yen(actual))),
         ),
-        bar('予定（計画の費用）', planned, 'plan'),
-        bar('実績（使ったお金）', actual, 'actual'),
+        bar(t('予定（計画の費用）'), planned, 'plan'),
+        bar(t('実績（使ったお金）'), actual, 'actual'),
         hasBudget
-          ? h('p.mn-status' + (over ? '.over' : ''), over ? [icon('warning', 15), `予算を ${yen(actual - budget)} オーバーしています`] : `予算の残り ${yen(budget - actual)}`)
-          : h('button.mn-link', { onclick: () => ctx.navigate(`#/trip/${tripId}/plan`) }, '計画タブで予算を設定する', icon('forward', 14)),
+          ? h('p.mn-status' + (over ? '.over' : ''), over ? [icon('warning', 15), t('予算を {amount} オーバーしています', { amount: yen(actual - budget) })] : t('予算の残り {amount}', { amount: yen(budget - actual) }))
+          : h('button.mn-link', { onclick: () => ctx.navigate(`#/trip/${tripId}/plan`) }, t('計画タブで予算を設定する'), icon('forward', 14)),
         byCat.length ? h('ul.mn-breakdown', byCat.map(({ c, sum }) => h(`li.mn-cat-${c.slug}`,
-          h('div.mn-bd-row', h('span.mn-bd-name', catTile(c, true), c.key), h('span.mn-num', yen(sum))),
+          h('div.mn-bd-row', h('span.mn-bd-name', catTile(c, true), t(c.key)), h('span.mn-num', yen(sum))),
           h('div.mn-bd-bar', h('div', { style: { width: (actual ? (sum / actual) * 100 : 0) + '%' } })),
         ))) : null,
       );
@@ -600,7 +624,8 @@ export default {
       function convHint() {
         if (draft.currency === 'JPY') return '';
         const n = parseAmount(draft.amount);
-        return Number.isFinite(n) ? `≈ ${yen(toJPY(n, draft.currency, currencies()))}` : `1 ${draft.currency} = ${fmtNum(currencies().find((c) => c.code === draft.currency)?.rate || 0)} 円`;
+        return Number.isFinite(n) ? `≈ ${yen(toJPY(n, draft.currency, currencies()))}`
+          : t('1 {code} = {rate} 円', { code: draft.currency, rate: fmtNum(currencies().find((c) => c.code === draft.currency)?.rate || 0) });
       }
       const hintEl = h('span.mn-conv');
 
@@ -609,13 +634,13 @@ export default {
         const curs = currencies();
         if (draft.currency !== 'JPY' && !curs.some((c) => c.code === draft.currency)) draft.currency = 'JPY';
         const amountIn = h('input.mn-amount', {
-          type: 'text', inputMode: 'decimal', autocomplete: 'off', placeholder: '0', value: draft.amount, 'aria-label': '金額',
+          type: 'text', inputMode: 'decimal', autocomplete: 'off', placeholder: '0', value: draft.amount, 'aria-label': t('金額'),
           oninput: (e) => { draft.amount = e.target.value; hintEl.textContent = convHint(); },
           onkeydown: enterSubmit,
         });
         const curSel = curs.length ? h('select.mn-cur', {
-          'aria-label': '通貨', onchange: (e) => { draft.currency = e.target.value; hintEl.textContent = convHint(); },
-        }, h('option', { value: 'JPY' }, '円'), curs.map((c) => h('option', { value: c.code }, c.code))) : null;
+          'aria-label': t('通貨'), onchange: (e) => { draft.currency = e.target.value; hintEl.textContent = convHint(); },
+        }, h('option', { value: 'JPY' }, t('円')), curs.map((c) => h('option', { value: c.code }, c.code))) : null;
         if (curSel) curSel.value = draft.currency;
         hintEl.textContent = convHint();
 
@@ -625,35 +650,37 @@ export default {
             amountIn, curSel),
           hintEl,
           h('input.mn-title', {
-            type: 'text', placeholder: '何に使った？（例: ランチ）', maxLength: 60, value: draft.title, 'aria-label': '内容',
+            type: 'text', placeholder: t('何に使った？（例: ランチ）'), maxLength: 60, value: draft.title, 'aria-label': t('内容'),
             oninput: (e) => { draft.title = e.target.value; }, onkeydown: enterSubmit,
           }),
-          h('div.mn-chips', { role: 'group', 'aria-label': 'カテゴリ' },
+          h('div.mn-chips', { role: 'group', 'aria-label': t('カテゴリ') },
             CATS.map((c) => {
-              const b = chip([catTile(c, true), c.key], draft.category === c.key, () => { draft.category = c.key; paint(); });
+              const b = chip([catTile(c, true), t(c.key)], draft.category === c.key, () => { draft.category = c.key; paint(); });
               b.classList.add('mn-cat-chip', `mn-cat-${c.slug}`);
               return b;
             })),
-          ms.length >= 2 ? h('div.mn-field', h('span.field-label', '払った人'),
-            h('div.mn-chips', { role: 'group', 'aria-label': '払った人' },
+          ms.length >= 2 ? h('div.mn-field', h('span.field-label', t('払った人')),
+            h('div.mn-chips', { role: 'group', 'aria-label': t('払った人') },
               ms.map((m) => chip([h('i.mn-dot'), m.name], draft.payerId === m.id, () => { draft.payerId = m.id; paint(); }, { '--mc': colorVar(m.color) })))) : null,
-          ms.length >= 2 ? h('div.mn-field', h('span.field-label', `だれの分？（${draft.split.size === ms.length ? '全員で割り勘'
-            : draft.split.size === 1 ? `${ms.find((m) => draft.split.has(m.id))?.name}の分` : `${draft.split.size}人で割り勘`}）`),
-            h('div.mn-chips', { role: 'group', 'aria-label': '割り勘する人' },
-              chip('全員', draft.split.size === ms.length, () => {
+          ms.length >= 2 ? h('div.mn-field', h('span.field-label', t('だれの分？（{detail}）', {
+            detail: draft.split.size === ms.length ? t('全員で割り勘')
+              : draft.split.size === 1 ? t('{name}の分', { name: ms.find((m) => draft.split.has(m.id))?.name }) : t('{n}人で割り勘', { n: draft.split.size }),
+          })),
+            h('div.mn-chips', { role: 'group', 'aria-label': t('割り勘する人') },
+              chip(t('全員'), draft.split.size === ms.length, () => {
                 draft.split = draft.split.size === ms.length ? new Set([draft.payerId]) : new Set(ms.map((m) => m.id)); paint();
               }),
               ms.map((m) => chip([h('i.mn-dot'), m.name], draft.split.has(m.id), () => {
-                if (draft.split.has(m.id)) { if (draft.split.size > 1) draft.split.delete(m.id); else toast('1人以上選んでください'); }
+                if (draft.split.has(m.id)) { if (draft.split.size > 1) draft.split.delete(m.id); else toast(t('1人以上選んでください')); }
                 else draft.split.add(m.id);
                 paint();
               }, { '--mc': colorVar(m.color) })))) : null,
           h('div.mn-row',
-            h('label.mn-field.mn-date', h('span.field-label', '日付'),
+            h('label.mn-field.mn-date', h('span.field-label', t('日付')),
               h('input', { type: 'date', value: draft.date, onchange: (e) => { draft.date = e.target.value; } })),
-            full ? null : h('button.btn.primary.mn-save', { type: 'button', onclick: () => onSubmit?.() }, icon('plus', 16), '支出を追加'),
+            full ? null : h('button.btn.primary.mn-save', { type: 'button', onclick: () => onSubmit?.() }, icon('plus', 16), t('支出を追加')),
           ),
-          full ? field('メモ', h('textarea', { rows: 2, value: draft.memo, placeholder: '任意', oninput: (e) => { draft.memo = e.target.value; } })) : null,
+          full ? field(t('メモ'), h('textarea', { rows: 2, value: draft.memo, placeholder: t('任意'), oninput: (e) => { draft.memo = e.target.value; } })) : null,
           full && receipt ? receiptField() : null,
         );
       }
@@ -664,20 +691,20 @@ export default {
           const [file] = await pickFiles({ accept: 'image/*', multiple: false });
           if (!file) return;
           try { draft.receipt = await shrinkImage(file); }
-          catch { toast('この画像は読み込めませんでした'); return; }
+          catch { toast(t('この画像は読み込めませんでした')); return; }
           paint();
         };
         const remove = () => { draft.receipt = null; paint(); };
-        return h('div.mn-field.mn-receipt', h('span.field-label', 'レシート'),
+        return h('div.mn-field.mn-receipt', h('span.field-label', t('レシート')),
           draft.receipt
             ? h('div.mn-receipt-row',
-              h('button.mn-receipt-thumb', { type: 'button', onclick: () => receipt.view(), 'aria-label': 'レシートを大きく表示' },
+              h('button.mn-receipt-thumb', { type: 'button', onclick: () => receipt.view(), 'aria-label': t('レシートを大きく表示') },
                 h('img', { src: receipt.url(), alt: '' })),
               h('div.mn-receipt-btns',
-                h('button.btn.small', { type: 'button', onclick: pick }, icon('camera', 14), '撮り直す・選び直す'),
-                h('button.btn.small.danger', { type: 'button', onclick: remove }, icon('trash', 14), '削除')))
-            : h('button.btn.small.mn-receipt-add', { type: 'button', onclick: pick }, icon('camera', 14), 'レシートを撮る・選ぶ'),
-          h('small.hint', draft.receipt ? 'タップで大きく表示。写真はこの支出だけに保存され、アルバムには入りません。' : '写真はこの支出だけに保存され、アルバムには入りません。'),
+                h('button.btn.small', { type: 'button', onclick: pick }, icon('camera', 14), t('撮り直す・選び直す')),
+                h('button.btn.small.danger', { type: 'button', onclick: remove }, icon('trash', 14), t('削除'))))
+            : h('button.btn.small.mn-receipt-add', { type: 'button', onclick: pick }, icon('camera', 14), t('レシートを撮る・選ぶ')),
+          h('small.hint', draft.receipt ? t('タップで大きく表示。写真はこの支出だけに保存され、アルバムには入りません。') : t('写真はこの支出だけに保存され、アルバムには入りません。')),
         );
       }
       function enterSubmit(e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); onSubmit?.(); } }
@@ -688,14 +715,14 @@ export default {
     /** draft → 保存用オブジェクト（不正なら toast して null） */
     function draftToExpense(draft, base = {}) {
       const n = parseAmount(draft.amount);
-      if (!Number.isFinite(n) || n <= 0) { toast('金額を入力してください'); return null; }
+      if (!Number.isFinite(n) || n <= 0) { toast(t('金額を入力してください')); return null; }
       const amount = draft.currency === 'JPY' ? Math.round(n) : Math.round(n * 100) / 100;
       const ms = members();
       const split = ms.filter((m) => draft.split.has(m.id)).map((m) => m.id);
       const obj = {
         ...base, tripId,
         date: draft.date || defaultDate(),
-        title: draft.title.trim() || catOf(draft.category).key,
+        title: draft.title.trim() || t(catOf(draft.category).key), // 内容が空ならカテゴリ名（表示言語で保存）
         amount, currency: draft.currency,
         payerId: ms.some((m) => m.id === draft.payerId) ? draft.payerId : ms[0].id,
         // 1 人旅のときは「全員」（空配列）として保存 → あとでメンバーを足すと自動で割り勘に含まれる
@@ -727,7 +754,7 @@ export default {
       try { await db.put('expenses', obj); } finally { saving = false; }
       upsert(obj);
       savePref({ payerId: quick.payerId, currency: quick.currency, category: quick.category });
-      toast(`${obj.title} ${obj.currency === 'JPY' ? yen(obj.amount) : fmtForeign(obj.amount, obj.currency)} を記録しました`);
+      toast(t('{title} {amount} を記録しました', { title: obj.title, amount: obj.currency === 'JPY' ? yen(obj.amount) : fmtForeign(obj.amount, obj.currency) }));
       quick.amount = ''; quick.title = '';
       quickForm.paint();
       renderData();
@@ -741,7 +768,7 @@ export default {
       quick.split = new Set([...quick.split].filter((id) => ids.includes(id)));
       if (!quick.split.size || !ids.includes(quick.payerId)) { quick.split = new Set(ids); if (!ids.includes(quick.payerId)) quick.payerId = ids[0]; }
       quickForm = expenseForm(quick, { onSubmit: quickSave });
-      addEl.replaceChildren(h('div.mn-card-head', h('h3', '支出を追加')), quickForm.el);
+      addEl.replaceChildren(h('div.mn-card-head', h('h3', t('支出を追加'))), quickForm.el);
     }
 
     // ---------- 編集 ----------
@@ -763,13 +790,13 @@ export default {
           const src = receipt.url();
           if (!src) return;
           // 編集モーダルの上に重ねる（openModal だと編集モーダルが閉じてしまうので modal を直接使う）
-          viewer = modal({ title: 'レシート', wide: true, content: h('div.mn-receipt-big', h('img', { src, alt: 'レシートの写真' })),
+          viewer = modal({ title: t('レシート'), wide: true, content: h('div.mn-receipt-big', h('img', { src, alt: t('レシートの写真') })),
             onClose: () => { viewer = null; } });
         },
         cleanup() { viewer?.close(); if (rURL) URL.revokeObjectURL(rURL); rURL = null; rBlob = null; },
       };
       if (draft.currency !== 'JPY' && !currencies().some((c) => c.code === draft.currency)) {
-        toast(`通貨 ${draft.currency} のレートが見つかりません。通貨に追加してください`, 4000);
+        toast(t('通貨 {code} のレートが見つかりません。通貨に追加してください', { code: draft.currency }), 4000);
       }
       let m = null;
       const save = async () => {
@@ -778,27 +805,27 @@ export default {
         await db.put('expenses', obj);
         upsert(obj);
         renderData();
-        toast('保存しました');
+        toast(t('保存しました'));
         return true;
       };
       const form = expenseForm(draft, { full: true, receipt, onSubmit: async () => { if (await save()) m?.close(); } });
       m = openModal({
-        title: '支出を編集', content: form.el,
+        title: t('支出を編集'), content: form.el,
         actions: [
-          { label: '削除', danger: true, onClick: () => removeExpense(e) },
-          { label: 'キャンセル' },
-          { label: '保存', primary: true, onClick: save },
+          { label: t('削除'), danger: true, onClick: () => removeExpense(e) },
+          { label: t('キャンセル') },
+          { label: t('保存'), primary: true, onClick: save },
         ],
         onClose: () => receipt.cleanup(),
       });
     }
 
     async function removeExpense(e) {
-      if (!(await confirmDialog(`「${e.title}」（${yen(jpyOf(e))}）を削除しますか？`))) return false;
+      if (!(await confirmDialog(t('「{title}」（{amount}）を削除しますか？', { title: e.title, amount: yen(jpyOf(e)) })))) return false;
       await db.delete('expenses', e.id);
       expenses = expenses.filter((x) => x.id !== e.id);
       renderData();
-      toast('削除しました');
+      toast(t('削除しました'));
       return true;
     }
 
@@ -806,18 +833,18 @@ export default {
     function dayLabel(date) {
       const d = days();
       const i = d.indexOf(date);
-      if (!date) return '日付なし';
-      if (i >= 0) return `${i + 1}日目 ${fmtDate(date)}`;
-      if (d.length && date < d[0]) return `出発前 ${fmtDate(date)}`;
-      if (d.length && date > d.at(-1)) return `帰ったあと ${fmtDate(date)}`;
+      if (!date) return t('日付なし');
+      if (i >= 0) return t('{n}日目 {date}', { n: i + 1, date: fmtDate(date) });
+      if (d.length && date < d[0]) return t('出発前 {date}', { date: fmtDate(date) });
+      if (d.length && date > d.at(-1)) return t('帰ったあと {date}', { date: fmtDate(date) });
       return fmtDate(date);
     }
 
     function renderList() {
       if (!expenses.length) {
-        listEl.replaceChildren(h('div.mn-empty', icon('wallet', 36), h('strong', '最初の支出を記録しよう'),
-          h('p.muted', '金額を入れて「支出を追加」を押すだけ。外貨やメンバーごとの立て替えもOK。'),
-          h('button.btn.small', { onclick: () => { addEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); quickForm?.focus(); } }, icon('edit', 14), '金額を入力する')));
+        listEl.replaceChildren(h('div.mn-empty', icon('wallet', 36), h('strong', t('最初の支出を記録しよう')),
+          h('p.muted', t('金額を入れて「支出を追加」を押すだけ。外貨やメンバーごとの立て替えもOK。')),
+          h('button.btn.small', { onclick: () => { addEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); quickForm?.focus(); } }, icon('edit', 14), t('金額を入力する'))));
         return;
       }
       const groups = new Map();
@@ -828,9 +855,9 @@ export default {
       }
       const today = ymd();
       listEl.replaceChildren(
-        h('div.mn-card-head.mn-list-head', h('h3', '支出の一覧'), h('span.muted', `${expenses.length}件`)),
+        h('div.mn-card-head.mn-list-head', h('h3', t('支出の一覧')), h('span.muted', t('{n}件', { n: expenses.length }))),
         ...[...groups].map(([date, items]) => h('section.mn-day' + (date === today ? '.today' : ''),
-          h('header.mn-day-head', h('strong', dayLabel(date)), date === today ? h('span.chip.accent', '今日') : null,
+          h('header.mn-day-head', h('strong', dayLabel(date)), date === today ? h('span.chip.accent', t('今日')) : null,
             h('span.mn-num.mn-day-total', yen(items.reduce((s, e) => s + jpyOf(e), 0)))),
           h('ul.mn-items', items.map(renderItem)),
         )),
@@ -846,14 +873,19 @@ export default {
       const foreign = e.currency && e.currency !== 'JPY';
       const hasReceipt = e.receipt instanceof Blob;
       return h(`li.mn-item.mn-cat-${c.slug}`,
-        h('button.mn-item-btn', { onclick: () => editExpense(e), 'aria-label': `${c.key}「${e.title}」${yen(jpyOf(e))}${hasReceipt ? '（レシートあり）' : ''} を編集` },
+        h('button.mn-item-btn', {
+          onclick: () => editExpense(e),
+          'aria-label': hasReceipt
+            ? t('{cat}「{title}」{amount}（レシートあり）を編集', { cat: t(c.key), title: e.title, amount: yen(jpyOf(e)) })
+            : t('{cat}「{title}」{amount} を編集', { cat: t(c.key), title: e.title, amount: yen(jpyOf(e)) }),
+        },
           catTile(c),
           h('span.mn-item-body',
             h('strong.mn-item-title', e.title,
-              hasReceipt ? h('span.mn-receipt-mark', { title: 'レシートあり' }, icon('camera', 14)) : null),
+              hasReceipt ? h('span.mn-receipt-mark', { title: t('レシートあり') }, icon('camera', 14)) : null),
             h('span.mn-item-meta',
-              isGroup() ? h('span.mn-payer', { style: { '--mc': colorVar(payer?.color) } }, h('i.mn-dot'), `${payer?.name || '（不明）'}が支払い`) : null,
-              partial ? h('span', sw.length === 1 ? `${nameOf(sw[0])}の分` : `${sw.length}人で割り勘`) : null,
+              isGroup() ? h('span.mn-payer', { style: { '--mc': colorVar(payer?.color) } }, h('i.mn-dot'), t('{name}が支払い', { name: payer?.name || t('（不明）') })) : null,
+              partial ? h('span', sw.length === 1 ? t('{name}の分', { name: nameOf(sw[0]) }) : t('{n}人で割り勘', { n: sw.length })) : null,
               e.memo ? h('span.mn-item-memo', e.memo) : null,
             ),
           ),
@@ -867,25 +899,35 @@ export default {
 
     // ---------- 精算 ----------
     function settlementText(res) {
-      const lines = [`【${trip.title}】お金の精算`, `合計 ${yen(res.total)}（${expenses.length}件）`, '', '■ 立て替え / 負担'];
+      const lines = [
+        t('【{title}】お金の精算', { title: trip.title || t('旅') }),
+        t('合計 {amount}（{n}件）', { amount: yen(res.total), n: expenses.length }),
+        '', t('■ 立て替え / 負担'),
+      ];
       for (const b of res.balances) {
-        const diff = b.net > 0 ? `受け取り ${yen(b.net)}` : b.net < 0 ? `支払い ${yen(-b.net)}` : '±0';
-        lines.push(`${nameOf(b.id)}: 立替 ${yen(b.paid)} / 負担 ${yen(b.owed)}（${diff}）`);
+        const diff = b.net > 0 ? t('受け取り {amount}', { amount: yen(b.net) }) : b.net < 0 ? t('支払い {amount}', { amount: yen(-b.net) }) : '±0';
+        lines.push(t('{name}: 立替 {paid} / 負担 {owed}（{diff}）', { name: nameOf(b.id), paid: yen(b.paid), owed: yen(b.owed), diff }));
       }
-      lines.push('', '■ 精算');
-      if (res.transfers.length) for (const t of res.transfers) lines.push(`${nameOf(t.from)} → ${nameOf(t.to)} ${yen(t.amount)}`);
-      else lines.push('精算は不要です');
-      const used = currencies().filter((c) => expenses.some((e) => e.currency === c.code));
-      if (used.length) lines.push('', 'レート: ' + used.map((c) => `1 ${c.code} = ${fmtNum(c.rate)}円`).join(' / '));
+      lines.push('', t('■ 精算'));
+      if (res.transfers.length) for (const tf of res.transfers) lines.push(`${nameOf(tf.from)} → ${nameOf(tf.to)} ${yen(tf.amount)}`);
+      else lines.push(t('精算は不要です'));
+      const rates = ratesText();
+      if (rates) lines.push('', rates);
       return lines.join('\n');
+    }
+
+    /** 使った外貨のレート（「レート: 1 USD = 150円 / …」）。なければ '' */
+    function ratesText() {
+      const used = currencies().filter((c) => expenses.some((e) => e.currency === c.code));
+      return used.length ? t('レート: {list}', { list: used.map((c) => t('1 {code} = {rate}円', { code: c.code, rate: fmtNum(c.rate) })).join(' / ') }) : '';
     }
 
     async function copySettlement(res) {
       const text = settlementText(res);
-      if (await copyText(text)) toast('精算結果をコピーしました');
+      if (await copyText(text)) toast(t('精算結果をコピーしました'));
       else {
         const ta = h('textarea.mn-copy-area', { readOnly: true, rows: 10, value: text });
-        openModal({ title: '精算結果', content: h('div.form', h('p.muted', '自動でコピーできませんでした。下の文章を長押し（または選択）してコピーしてください。'), ta), actions: [{ label: '閉じる', primary: true }] });
+        openModal({ title: t('精算結果'), content: h('div.form', h('p.muted', t('自動でコピーできませんでした。下の文章を長押し（または選択）してコピーしてください。')), ta), actions: [{ label: t('閉じる'), primary: true }] });
         setTimeout(() => { ta.focus(); ta.select(); }, 50);
       }
     }
@@ -895,62 +937,60 @@ export default {
       if (!isGroup()) { settleEl.replaceChildren(); return; }
       const res = settle(members(), expenses, currencies());
       settleEl.replaceChildren(
-        h('div.mn-card-head', h('h3', '精算（割り勘）')),
-        h('h4.mn-sub', 'それぞれの立て替えと負担'),
+        h('div.mn-card-head', h('h3', t('精算（割り勘）'))),
+        h('h4.mn-sub', t('それぞれの立て替えと負担')),
         h('ul.mn-bal', res.balances.map((b) => {
           const m = memberOf(b.id);
           return h('li', { style: { '--mc': colorVar(m?.color) } },
             h('span.mn-bal-name', h('i.mn-dot'), m?.name),
-            h('span.mn-bal-fig.muted', `立替 ${yen(b.paid)}・負担 ${yen(b.owed)}`),
+            h('span.mn-bal-fig.muted', t('立替 {paid}・負担 {owed}', { paid: yen(b.paid), owed: yen(b.owed) })),
             h('span.mn-bal-net' + (b.net > 0 ? '.plus' : b.net < 0 ? '.minus' : ''),
-              h('small', b.net > 0 ? '受け取る' : b.net < 0 ? '払う' : '精算なし'),
+              h('small', b.net > 0 ? t('受け取る') : b.net < 0 ? t('払う') : t('精算なし')),
               h('strong.mn-num', b.net > 0 ? yen(b.net) : b.net < 0 ? yen(-b.net) : '±0')),
           );
         })),
-        h('h4.mn-sub', 'だれが・だれに・いくら払う？'),
+        h('h4.mn-sub', t('だれが・だれに・いくら払う？')),
         res.transfers.length
-          ? h('ul.mn-transfers', res.transfers.map((t) => h('li',
-            h('span.mn-tr-line', { 'aria-label': `${nameOf(t.from)}が${nameOf(t.to)}に${yen(t.amount)}払う` },
-              h('span.mn-tr-who', { style: { '--mc': colorVar(memberOf(t.from)?.color) } }, h('i.mn-dot'), nameOf(t.from)),
+          ? h('ul.mn-transfers', res.transfers.map((tf) => h('li',
+            h('span.mn-tr-line', { 'aria-label': t('{from}が{to}に{amount}払う', { from: nameOf(tf.from), to: nameOf(tf.to), amount: yen(tf.amount) }) },
+              h('span.mn-tr-who', { style: { '--mc': colorVar(memberOf(tf.from)?.color) } }, h('i.mn-dot'), nameOf(tf.from)),
               h('span.mn-tr-arrow', { 'aria-hidden': 'true' }, icon('forward', 16)),
-              h('span.mn-tr-who', { style: { '--mc': colorVar(memberOf(t.to)?.color) } }, h('i.mn-dot'), nameOf(t.to)),
-              h('strong.mn-num.mn-tr-amt', yen(t.amount))),
+              h('span.mn-tr-who', { style: { '--mc': colorVar(memberOf(tf.to)?.color) } }, h('i.mn-dot'), nameOf(tf.to)),
+              h('strong.mn-num.mn-tr-amt', yen(tf.amount))),
             h('button.icon-btn.mn-tr-copy', {
-              type: 'button', title: '金額をコピー', 'aria-label': `${fmtNum(t.amount)} 円をコピー`,
+              type: 'button', title: t('金額をコピー'), 'aria-label': t('{amount} 円をコピー', { amount: fmtNum(tf.amount) }),
               onclick: async () => {
-                if (await copyText(String(t.amount))) toast(`${fmtNum(t.amount)} をコピーしました`);
-                else toast('コピーできませんでした');
+                if (await copyText(String(tf.amount))) toast(t('{amount} をコピーしました', { amount: fmtNum(tf.amount) }));
+                else toast(t('コピーできませんでした'));
               },
             }, icon('copy', 16)),
           )))
-          : h('p.mn-status' + (res.total ? '.mn-ok' : ''), res.total ? [icon('check', 16), '精算は不要です（全員ぴったり）'] : '支出を記録すると、だれがだれにいくら払えばよいか表示されます。'),
+          : h('p.mn-status' + (res.total ? '.mn-ok' : ''), res.total ? [icon('check', 16), t('精算は不要です（全員ぴったり）')] : t('支出を記録すると、だれがだれにいくら払えばよいか表示されます。')),
         // PayPay はアプリを開くだけ（金額や相手は入らない）。スマホなどタッチ端末のみ
         res.transfers.length && matchMedia('(pointer: coarse)').matches
-          ? h('p.mn-paypay', h('a.mn-paypay-link', { href: 'paypay://' }, 'PayPay を開く'),
-            h('span.hint', '金額をコピーしてから PayPay で送金してください'))
+          ? h('p.mn-paypay', h('a.mn-paypay-link', { href: 'paypay://' }, t('PayPay を開く')),
+            h('span.hint', t('金額をコピーしてから PayPay で送金してください')))
           : null,
         res.total ? h('div.mn-share-btns',
-          h('button.btn.small.mn-tool', { onclick: () => shareSettlement(res) }, icon('share', 14), '精算結果を画像で送る'),
-          h('button.btn.small.mn-tool', { onclick: () => copySettlement(res) }, icon('copy', 14), '文章でコピー'),
+          h('button.btn.small.mn-tool', { onclick: () => shareSettlement(res) }, icon('share', 14), t('精算結果を画像で送る')),
+          h('button.btn.small.mn-tool', { onclick: () => copySettlement(res) }, icon('copy', 14), t('文章でコピー')),
         ) : null,
-        h('p.hint', '各支出を円に換算して「だれの分？」の人数で等分します（端数の1円は支払った人が負担）。'),
+        h('p.hint', t('各支出を円に換算して「だれの分？」の人数で等分します（端数の1円は支払った人が負担）。')),
       );
     }
 
     /** 精算結果の画像データ（drawSettlementCard 用） */
     function settlementCardData(res) {
-      const used = currencies().filter((c) => expenses.some((e) => e.currency === c.code));
-      const now = new Date();
       return {
-        title: trip.title || '旅',
+        title: trip.title || t('旅'),
         total: res.total,
         count: expenses.length,
-        dateText: `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日`,
+        dateText: new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date()),
         balances: res.balances.map((b) => ({ name: nameOf(b.id), color: memberOf(b.id)?.color, paid: b.paid, owed: b.owed, net: b.net })),
         transfers: res.transfers.map((t) => ({
           from: nameOf(t.from), to: nameOf(t.to), fromColor: memberOf(t.from)?.color, toColor: memberOf(t.to)?.color, amount: t.amount,
         })),
-        rates: used.length ? 'レート: ' + used.map((c) => `1 ${c.code} = ${fmtNum(c.rate)}円`).join(' / ') : '',
+        rates: ratesText(),
       };
     }
 
@@ -962,12 +1002,12 @@ export default {
         const blob = await drawSettlementCard(settlementCardData(res));
         if (!alive) return;
         previewShare(openModal, {
-          title: '精算結果を画像で送る', blobs: [blob], fileBase: `精算-${safeName(trip.title)}`,
-          shareTitle: `${trip.title || '旅'} の精算`,
-          hint: '写真は使わず文字だけの画像です。位置情報は含まれません。',
+          title: t('精算結果を画像で送る'), blobs: [blob], fileBase: t('精算-{name}', { name: safeName(trip.title) }),
+          shareTitle: t('{title} の精算', { title: trip.title || t('旅') }),
+          hint: t('写真は使わず文字だけの画像です。位置情報は含まれません。'),
         });
       } catch {
-        toast('画像を作れませんでした');
+        toast(t('画像を作れませんでした'));
       } finally { sharing = false; }
     }
 
@@ -980,24 +1020,24 @@ export default {
       let rows = members().map((m) => ({ ...m }));
       const list = h('div.mn-mem-list');
       const msg = h('p.error.mn-msg', { hidden: true });
-      const showMsg = (t) => { msg.textContent = t; msg.hidden = !t; };
+      const showMsg = (s) => { msg.textContent = s; msg.hidden = !s; };
 
       function paint() {
         list.replaceChildren(...rows.map((r) => h('div.mn-mem-row', { style: { '--mc': colorVar(r.color) } },
           h('div.mn-mem-top',
             h('i.mn-dot.big'),
-            h('input', { type: 'text', value: r.name, maxLength: 20, placeholder: '名前', 'aria-label': '名前', oninput: (e) => { r.name = e.target.value; } }),
+            h('input', { type: 'text', value: r.name, maxLength: 20, placeholder: t('名前'), 'aria-label': t('名前'), oninput: (e) => { r.name = e.target.value; } }),
             h('button.icon-btn.mn-del', {
-              type: 'button', 'aria-label': `${r.name || 'メンバー'} を削除`, title: '削除',
+              type: 'button', 'aria-label': t('{name} を削除', { name: r.name || t('メンバー') }), title: t('削除'),
               onclick: () => {
-                if (rows.length <= 1) { showMsg('メンバーは1人以上必要です。'); return; }
+                if (rows.length <= 1) { showMsg(t('メンバーは1人以上必要です。')); return; }
                 const n = usageOf(r.id);
-                if (n) { showMsg(`「${r.name}」は ${n}件の支出（払った人・割り勘の相手）に使われているため削除できません。先にその支出を編集してください。`); return; }
+                if (n) { showMsg(t('「{name}」は {n}件の支出（払った人・割り勘の相手）に使われているため削除できません。先にその支出を編集してください。', { name: r.name, n })); return; }
                 rows = rows.filter((x) => x !== r); showMsg(''); paint();
               },
             }, icon('trash', 16)),
           ),
-          h('div.mn-swatches', { role: 'radiogroup', 'aria-label': '色' }, COLORS.map((c) => h('button.mn-swatch' + (r.color === c ? '.on' : ''), {
+          h('div.mn-swatches', { role: 'radiogroup', 'aria-label': t('色') }, COLORS.map((c) => h('button.mn-swatch' + (r.color === c ? '.on' : ''), {
             type: 'button', role: 'radio', 'aria-checked': r.color === c ? 'true' : 'false', 'aria-label': c, style: { '--mc': colorVar(c) },
             onclick: () => { r.color = c; paint(); },
           }))),
@@ -1011,18 +1051,18 @@ export default {
       };
       paint();
       openModal({
-        title: 'メンバー',
-        content: h('div.form', h('p.muted.mn-small', '一緒に旅する人を登録すると、立て替えと割り勘の精算ができます。1人なら支出の記録だけのシンプル表示になります。'),
-          list, h('button.btn.small.mn-add-mem', { type: 'button', onclick: addRow }, icon('plus', 14), 'メンバーを追加'), msg),
+        title: t('メンバー'),
+        content: h('div.form', h('p.muted.mn-small', t('一緒に旅する人を登録すると、立て替えと割り勘の精算ができます。1人なら支出の記録だけのシンプル表示になります。')),
+          list, h('button.btn.small.mn-add-mem', { type: 'button', onclick: addRow }, icon('plus', 14), t('メンバーを追加')), msg),
         actions: [
-          { label: 'キャンセル' },
+          { label: t('キャンセル') },
           {
-            label: '保存', primary: true, onClick: async () => {
+            label: t('保存'), primary: true, onClick: async () => {
               rows.forEach((r) => { r.name = r.name.trim(); });
-              if (rows.some((r) => !r.name)) { showMsg('名前が空のメンバーがいます。'); return false; }
-              if (new Set(rows.map((r) => r.name)).size !== rows.length) { showMsg('同じ名前のメンバーがいます。'); return false; }
+              if (rows.some((r) => !r.name)) { showMsg(t('名前が空のメンバーがいます。')); return false; }
+              if (new Set(rows.map((r) => r.name)).size !== rows.length) { showMsg(t('同じ名前のメンバーがいます。')); return false; }
               await saveTrip({ members: rows.map(({ id, name, color }) => ({ id, name, color })) });
-              toast('メンバーを保存しました');
+              toast(t('メンバーを保存しました'));
             },
           },
         ],
@@ -1034,34 +1074,34 @@ export default {
       let rows = currencies().map((c) => ({ ...c, rate: String(c.rate) }));
       const list = h('div.mn-cur-list');
       const msg = h('p.error.mn-msg', { hidden: true });
-      const showMsg = (t) => { msg.textContent = t; msg.hidden = !t; };
-      const presetSel = h('select', { 'aria-label': '通貨を選ぶ' });
-      const codeIn = h('input', { type: 'text', maxLength: 3, placeholder: 'コード（例: VND）', 'aria-label': '通貨コード', autocapitalize: 'characters' });
+      const showMsg = (s) => { msg.textContent = s; msg.hidden = !s; };
+      const presetSel = h('select', { 'aria-label': t('通貨を選ぶ') });
+      const codeIn = h('input', { type: 'text', maxLength: 3, placeholder: t('コード（例: VND）'), 'aria-label': t('通貨コード'), autocapitalize: 'characters' });
 
       function paint() {
         list.replaceChildren(...(rows.length ? rows.map((r) => h('div.mn-cur-row',
           h('strong.mn-cur-code', r.code, currencyName(r.code) ? h('small.muted', currencyName(r.code)) : null),
           h('label.mn-rate', h('span', `1 ${r.code} =`),
-            h('input', { type: 'text', inputMode: 'decimal', value: r.rate, 'aria-label': `${r.code} のレート（円）`, oninput: (e) => { r.rate = e.target.value; } }),
-            h('span', '円')),
+            h('input', { type: 'text', inputMode: 'decimal', value: r.rate, 'aria-label': t('{code} のレート（円）', { code: r.code }), oninput: (e) => { r.rate = e.target.value; } }),
+            h('span', t('円'))),
           h('button.icon-btn.mn-del', {
-            type: 'button', 'aria-label': `${r.code} を削除`, title: '削除',
+            type: 'button', 'aria-label': t('{name} を削除', { name: r.code }), title: t('削除'),
             onclick: () => {
               const n = expenses.filter((e) => e.currency === r.code).length;
-              if (n) { showMsg(`${r.code} は ${n}件の支出で使われているため削除できません。レートの変更はできます。`); return; }
+              if (n) { showMsg(t('{code} は {n}件の支出で使われているため削除できません。レートの変更はできます。', { code: r.code, n })); return; }
               rows = rows.filter((x) => x !== r); showMsg(''); paint();
             },
           }, icon('trash', 16)),
-        )) : [h('p.muted.mn-small', 'まだ外貨はありません。海外旅行なら下から追加してください。')]));
+        )) : [h('p.muted.mn-small', t('まだ外貨はありません。海外旅行なら下から追加してください。'))]));
         const have = new Set(rows.map((r) => r.code));
-        presetSel.replaceChildren(h('option', { value: '' }, 'よく使う通貨から選ぶ'),
+        presetSel.replaceChildren(h('option', { value: '' }, t('よく使う通貨から選ぶ')),
           ...PRESETS.filter(([c]) => !have.has(c)).map(([c, n]) => h('option', { value: c }, `${c} ${n}`)));
       }
       const add = (code) => {
         code = (code || '').trim().toUpperCase();
-        if (!/^[A-Z]{3}$/.test(code)) { showMsg('通貨コードはアルファベット3文字で入力してください（例: USD）。'); return; }
-        if (code === 'JPY') { showMsg('円（JPY）は基本の通貨なので追加不要です。'); return; }
-        if (rows.some((r) => r.code === code)) { showMsg(`${code} はすでに追加されています。`); return; }
+        if (!/^[A-Z]{3}$/.test(code)) { showMsg(t('通貨コードはアルファベット3文字で入力してください（例: USD）。')); return; }
+        if (code === 'JPY') { showMsg(t('円（JPY）は基本の通貨なので追加不要です。')); return; }
+        if (rows.some((r) => r.code === code)) { showMsg(t('{code} はすでに追加されています。', { code })); return; }
         rows.push({ code, rate: '' }); showMsg(''); paint(); codeIn.value = '';
         list.querySelector('.mn-cur-row:last-child input')?.focus();
       };
@@ -1069,24 +1109,24 @@ export default {
       codeIn.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); add(codeIn.value); } };
       paint();
       openModal({
-        title: '通貨とレート',
+        title: t('通貨とレート'),
         content: h('div.form',
-          h('p.muted.mn-small', '基本の通貨は円です。外貨で払った支出は、ここで決めたレートで円に換算して集計・精算します。'),
+          h('p.muted.mn-small', t('基本の通貨は円です。外貨で払った支出は、ここで決めたレートで円に換算して集計・精算します。')),
           list,
-          h('div.mn-cur-add', presetSel, h('div.mn-cur-free', codeIn, h('button.btn.small', { type: 'button', onclick: () => add(codeIn.value) }, icon('plus', 14), '追加'))),
+          h('div.mn-cur-add', presetSel, h('div.mn-cur-free', codeIn, h('button.btn.small', { type: 'button', onclick: () => add(codeIn.value) }, icon('plus', 14), t('追加')))),
           msg),
         actions: [
-          { label: 'キャンセル' },
+          { label: t('キャンセル') },
           {
-            label: '保存', primary: true, onClick: async () => {
+            label: t('保存'), primary: true, onClick: async () => {
               const out = [];
               for (const r of rows) {
                 const rate = parseAmount(r.rate);
-                if (!Number.isFinite(rate) || rate <= 0) { showMsg(`${r.code} のレート（1 ${r.code} が何円か）を入力してください。`); return false; }
+                if (!Number.isFinite(rate) || rate <= 0) { showMsg(t('{code} のレート（1 {code} が何円か）を入力してください。', { code: r.code })); return false; }
                 out.push({ code: r.code, rate });
               }
               await saveTrip({ currencies: out });
-              toast('通貨を保存しました');
+              toast(t('通貨を保存しました'));
             },
           },
         ],
@@ -1104,7 +1144,7 @@ export default {
     // ---------- 描画 ----------
     function renderHead() {
       const n = expenses.length;
-      headInfo.textContent = n ? `${n}件・${yen(totalJPY(expenses, currencies()))}` : '';
+      headInfo.textContent = n ? t('{n}件・{amount}', { n, amount: yen(totalJPY(expenses, currencies())) }) : '';
     }
     function renderData() {
       if (!alive) return;

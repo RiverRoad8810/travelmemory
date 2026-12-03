@@ -1,6 +1,7 @@
 // 旅の記録（インサート）: 旅の途中の瞬間をすばやく記録し、日ごとのタイムラインで振り返る
 import { db, onChange, mediaURL, addMediaFiles } from '../db.js';
 import { h, icon, modal, toast, confirmDialog, field, empty, pickFiles, fmtDate, ymd, tripDays, fmtDuration } from '../ui.js';
+import { t, locale } from '../i18n.js';
 
 // ---------------- 気分（オリジナルの顔アイコン） ----------------
 // 顔の SVG（viewBox 48x48）。色は css/journal.css の .jn-face-<key> で --mf として指定する。
@@ -8,13 +9,13 @@ import { h, icon, modal, toast, confirmDialog, field, empty, pickFiles, fmtDate,
 const HAPPY_EYES = '<path class="ln" d="M13 21q3.5-5 7 0M28 21q3.5-5 7 0"/>';
 const CHEEKS = '<circle class="ck" cx="11.5" cy="28" r="3"/><circle class="ck" cx="36.5" cy="28" r="3"/>';
 const MOODS = [
-  { key: 'best', label: '最高', art: HAPPY_EYES + CHEEKS + '<path class="ink" d="M14 27h20q-1 11-10 11t-10-11z"/>' },
-  { key: 'fun', label: '楽しい', art: '<circle class="ink" cx="17" cy="21" r="2.6"/><circle class="ink" cx="31" cy="21" r="2.6"/>' + CHEEKS + '<path class="ln" d="M15 28q9 9 18 0"/>' },
-  { key: 'relax', label: 'のんびり', art: '<path class="ln" d="M13 22q3.5 3.5 7 0M28 22q3.5 3.5 7 0"/>' + CHEEKS + '<path class="ln" d="M19 31q5 3.5 10 0"/>' },
-  { key: 'yum', label: 'おいしい', art: HAPPY_EYES + '<path class="tg" d="M23 31.6q-.5 6.4 4 6.4t4-8.2"/><path class="ln" d="M15 28q9 8 18 0"/>' },
-  { key: 'wow', label: '感動', art: '<path class="ln" d="M12 13.5l5-2.5M36 13.5l-5-2.5"/><circle class="ink" cx="17" cy="21" r="4.2"/><circle class="ink" cx="31" cy="21" r="4.2"/><circle class="hl" cx="18.4" cy="19.5" r="1.5"/><circle class="hl" cx="32.4" cy="19.5" r="1.5"/><ellipse class="ink" cx="24" cy="33" rx="4" ry="4.8"/>' },
-  { key: 'tired', label: 'つかれた', art: '<path class="ln" d="M13 21h7M28 21h7M14.5 21q2 3 4 0M29.5 21q2 3 4 0"/><path class="ln" d="M18 33q3-2.4 6 0t6 0"/>' },
-  { key: 'sad', label: 'かなしい', art: '<path class="ln" d="M12.5 17l6-3M35.5 17l-6-3"/><circle class="ink" cx="17" cy="22" r="2.4"/><circle class="ink" cx="31" cy="22" r="2.4"/><path class="tr" d="M34 27q-3 4.2 0 6q3-1.8 0-6z"/><path class="ln" d="M17 35q7-6 14 0"/>' },
+  { key: 'best', label: t('最高'), art: HAPPY_EYES + CHEEKS + '<path class="ink" d="M14 27h20q-1 11-10 11t-10-11z"/>' },
+  { key: 'fun', label: t('楽しい'), art: '<circle class="ink" cx="17" cy="21" r="2.6"/><circle class="ink" cx="31" cy="21" r="2.6"/>' + CHEEKS + '<path class="ln" d="M15 28q9 9 18 0"/>' },
+  { key: 'relax', label: t('のんびり'), art: '<path class="ln" d="M13 22q3.5 3.5 7 0M28 22q3.5 3.5 7 0"/>' + CHEEKS + '<path class="ln" d="M19 31q5 3.5 10 0"/>' },
+  { key: 'yum', label: t('おいしい'), art: HAPPY_EYES + '<path class="tg" d="M23 31.6q-.5 6.4 4 6.4t4-8.2"/><path class="ln" d="M15 28q9 8 18 0"/>' },
+  { key: 'wow', label: t('感動'), art: '<path class="ln" d="M12 13.5l5-2.5M36 13.5l-5-2.5"/><circle class="ink" cx="17" cy="21" r="4.2"/><circle class="ink" cx="31" cy="21" r="4.2"/><circle class="hl" cx="18.4" cy="19.5" r="1.5"/><circle class="hl" cx="32.4" cy="19.5" r="1.5"/><ellipse class="ink" cx="24" cy="33" rx="4" ry="4.8"/>' },
+  { key: 'tired', label: t('つかれた'), art: '<path class="ln" d="M13 21h7M28 21h7M14.5 21q2 3 4 0M29.5 21q2 3 4 0"/><path class="ln" d="M18 33q3-2.4 6 0t6 0"/>' },
+  { key: 'sad', label: t('かなしい'), art: '<path class="ln" d="M12.5 17l6-3M35.5 17l-6-3"/><circle class="ink" cx="17" cy="22" r="2.4"/><circle class="ink" cx="31" cy="22" r="2.4"/><path class="tr" d="M34 27q-3 4.2 0 6q3-1.8 0-6z"/><path class="ln" d="M17 35q7-6 14 0"/>' },
 ];
 const MOOD_BY_KEY = new Map(MOODS.map((m) => [m.key, m]));
 // 旧データ（絵文字で保存）→ キー
@@ -36,10 +37,12 @@ function moodFace(key, size = 24) {
 /** カード用の小さな気分表示（顔 + ラベル） */
 function moodTag(v) {
   const m = MOOD_BY_KEY.get(moodKey(v));
-  return m ? h('span.jn-mood-tag', { title: `気分: ${m.label}` }, moodFace(m.key, 24), h('span', m.label)) : null;
+  return m ? h('span.jn-mood-tag', { title: t('気分: {mood}', { mood: m.label }) }, moodFace(m.key, 24), h('span', m.label)) : null;
 }
 
 const ACCEPT = 'image/*,video/*';
+/** 年付きの日付（今年以外の日の見出し用） */
+const FULL_DATE = new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'numeric', day: 'numeric', weekday: 'short' });
 
 const pad = (n) => String(n).padStart(2, '0');
 /** Date -> 'YYYY-MM-DDTHH:MM'（datetime-local 用・ローカル時刻） */
@@ -63,7 +66,7 @@ function createPending(onUpdate) {
     get size() { return items.length; },
     add(files) {
       const ok = [...files].filter(isMediaFile);
-      if (ok.length < files.length) toast('写真・動画以外のファイルは追加できません');
+      if (ok.length < files.length) toast(t('写真・動画以外のファイルは追加できません'));
       for (const file of ok) items.push({ file, url: URL.createObjectURL(file) });
       onUpdate();
       return ok.length;
@@ -75,7 +78,7 @@ function createPending(onUpdate) {
         it.file.type.startsWith('video/')
           ? [h('video', { src: it.url, muted: true, preload: 'metadata', playsInline: true }), h('span.jn-play', icon('play', 12))]
           : h('img', { src: it.url, alt: it.file.name }),
-        h('button.jn-thumb-x', { type: 'button', 'aria-label': '取り除く', onclick: () => api.remove(it) }, icon('close', 14)),
+        h('button.jn-thumb-x', { type: 'button', 'aria-label': t('取り除く'), onclick: () => api.remove(it) }, icon('close', 14)),
       ));
     },
   };
@@ -94,7 +97,7 @@ function moodPicker(initial = '') {
     b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
   });
   sync();
-  const el = h('div.jn-moods', { role: 'group', 'aria-label': '気分' }, btns);
+  const el = h('div.jn-moods', { role: 'group', 'aria-label': t('気分') }, btns);
   return { el, get value() { return value; }, set value(v) { value = moodKey(v); sync(); } };
 }
 
@@ -145,7 +148,7 @@ function openLightbox(list, start = 0) {
   };
   let tx = null;
   const overlay = h('div.jn-lightbox', {
-    role: 'dialog', 'aria-modal': 'true', 'aria-label': '写真・動画の表示',
+    role: 'dialog', 'aria-modal': 'true', 'aria-label': t('写真・動画の表示'),
     onclick: (e) => { if (e.target === overlay || e.target === stage) close(); },
     ontouchstart: (e) => { tx = e.touches.length === 1 ? e.touches[0].clientX : null; },
     ontouchend: (e) => {
@@ -154,10 +157,10 @@ function openLightbox(list, start = 0) {
       if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1);
     },
   },
-    h('div.jn-lb-top', counter, h('button.jn-lb-btn', { 'aria-label': '閉じる', onclick: close }, icon('close', 22))),
+    h('div.jn-lb-top', counter, h('button.jn-lb-btn', { 'aria-label': t('閉じる'), onclick: close }, icon('close', 22))),
     stage,
-    multi ? h('button.jn-lb-btn.jn-lb-prev', { 'aria-label': '前へ', onclick: () => go(-1) }, icon('back', 26)) : null,
-    multi ? h('button.jn-lb-btn.jn-lb-next', { 'aria-label': '次へ', onclick: () => go(1) }, icon('back', 26)) : null,
+    multi ? h('button.jn-lb-btn.jn-lb-prev', { 'aria-label': t('前へ'), onclick: () => go(-1) }, icon('back', 26)) : null,
+    multi ? h('button.jn-lb-btn.jn-lb-next', { 'aria-label': t('次へ'), onclick: () => go(1) }, icon('back', 26)) : null,
     caption,
   );
   document.body.append(overlay);
@@ -173,7 +176,7 @@ function mediaGrid(list) {
   if (!list.length) return null;
   const cls = list.length === 1 ? '.one' : list.length === 2 ? '.two' : '';
   return h('div.jn-media' + cls, list.map((m, idx) => h('button.jn-media-item', {
-    type: 'button', 'aria-label': m.type === 'video' ? '動画を再生' : '写真を拡大',
+    type: 'button', 'aria-label': m.type === 'video' ? t('動画を再生') : t('写真を拡大'),
     onclick: () => openLightbox(list, idx),
   },
     h('img', { src: mediaURL(m, 'thumb'), alt: m.caption || '', loading: 'lazy' }),
@@ -192,46 +195,46 @@ function openEditor(entry, mediaById, tripId, onDone) {
         h('img', { src: mediaURL(m, 'thumb'), alt: '' }),
         m.type === 'video' ? h('span.jn-play', icon('play', 12)) : null,
         h('button.jn-thumb-x', {
-          type: 'button', 'aria-label': 'この記録から外す',
+          type: 'button', 'aria-label': t('この記録から外す'),
           onclick: () => { keepIds = keepIds.filter((x) => x !== m.id); drawMedia(); },
         }, icon('close', 14)),
       )),
       ...pending.render(),
-      h('button.jn-thumb.jn-add', { type: 'button', 'aria-label': '写真・動画を追加', onclick: async () => pending.add(await pickFiles({ accept: ACCEPT })) }, icon('plus', 22)),
+      h('button.jn-thumb.jn-add', { type: 'button', 'aria-label': t('写真・動画を追加'), onclick: async () => pending.add(await pickFiles({ accept: ACCEPT })) }, icon('plus', 22)),
     );
   };
   drawMedia();
 
-  const text = h('textarea', { rows: 4, value: entry.text || '', placeholder: 'いまどうしてる？' });
-  const place = h('input', { value: entry.place || '', placeholder: '場所' });
+  const text = h('textarea', { rows: 4, value: entry.text || '', placeholder: t('いまどうしてる？') });
+  const place = h('input', { value: entry.place || '', placeholder: t('場所') });
   const when = h('input', { type: 'datetime-local', value: toLocalInput(entry.datetime) });
   const mood = moodPicker(entry.mood);
 
   const form = h('div.form.jn-edit',
-    field('本文', text),
-    h('div.row', field('場所', place), field('日時', when)),
-    field('気分', mood.el),
-    h('div.field', h('span.field-label', '写真・動画'), mediaBox,
-      h('small.hint', 'この記録から外しても、写真・動画はアルバムに残ります。')),
+    field(t('本文'), text),
+    h('div.row', field(t('場所'), place), field(t('日時'), when)),
+    field(t('気分'), mood.el),
+    h('div.field', h('span.field-label', t('写真・動画')), mediaBox,
+      h('small.hint', t('この記録から外しても、写真・動画はアルバムに残ります。'))),
   );
   enableDrop(form, (files) => pending.add(files));
 
   modal({
-    title: '記録を編集', content: form,
+    title: t('記録を編集'), content: form,
     onClose: () => pending.clear(),
     actions: [
       {
-        label: '削除', danger: true, onClick: async (close) => {
-          if (!(await confirmDialog('この記録を削除しますか？ 添付した写真・動画は削除されず、アルバムに残ります。'))) return false;
+        label: t('削除'), danger: true, onClick: async (close) => {
+          if (!(await confirmDialog(t('この記録を削除しますか？ 添付した写真・動画は削除されず、アルバムに残ります。'), { okLabel: t('削除') }))) return false;
           await db.delete('entries', entry.id);
-          close(); toast('記録を削除しました'); onDone();
+          close(); toast(t('記録を削除しました')); onDone();
         },
       },
-      { label: 'キャンセル' },
+      { label: t('キャンセル') },
       {
-        label: '保存', primary: true, onClick: async () => {
+        label: t('保存'), primary: true, onClick: async () => {
           if (!text.value.trim() && !place.value.trim() && !keepIds.length && !pending.size) {
-            toast('本文・場所・写真のいずれかを入力してください'); return false;
+            toast(t('本文・場所・写真のいずれかを入力してください')); return false;
           }
           let added = [];
           if (pending.size) added = await addMediaFiles(tripId, pending.files);
@@ -241,7 +244,7 @@ function openEditor(entry, mediaById, tripId, onDone) {
             datetime: fromLocalInput(when.value),
             mediaIds: [...keepIds, ...added.map((m) => m.id)],
           });
-          toast('保存しました'); onDone();
+          toast(t('保存しました')); onDone();
         },
       },
     ],
@@ -270,9 +273,9 @@ export function clusterSuggestions(media, entries, dismissed = new Set()) {
   const clusters = [];
   let cur = null, prev = 0;
   for (const m of photos) {
-    const t = Date.parse(m.takenAt);
-    if (!cur || t - prev > CLUSTER_GAP) { cur = []; clusters.push(cur); }
-    cur.push(m); prev = t;
+    const ts = Date.parse(m.takenAt);
+    if (!cur || ts - prev > CLUSTER_GAP) { cur = []; clusters.push(cur); }
+    cur.push(m); prev = ts;
   }
   return clusters
     .filter((c) => c.length >= 2 && !dismissed.has(c[0].id))
@@ -283,7 +286,7 @@ export function clusterSuggestions(media, entries, dismissed = new Set()) {
 // ---------------- ビュー本体 ----------------
 export default {
   id: 'journal',
-  title: '記録',
+  title: t('記録'),
   icon: 'journal',
 
   async render(root, ctx) {
@@ -302,7 +305,7 @@ export default {
         ...attached.map((m) => h('div.jn-thumb',
           h('img', { src: mediaURL(m, 'thumb'), alt: m.caption || m.name || '' }),
           h('button.jn-thumb-x', {
-            type: 'button', 'aria-label': '取り除く',
+            type: 'button', 'aria-label': t('取り除く'),
             onclick: () => setAttached(attached.filter((x) => x !== m)),
           }, icon('close', 14)),
         )),
@@ -315,24 +318,24 @@ export default {
     previews.hidden = true;
 
     const text = h('textarea.jn-text', {
-      rows: 3, placeholder: 'いまどうしてる？', 'aria-label': '本文',
+      rows: 3, placeholder: t('いまどうしてる？'), 'aria-label': t('本文'),
       onkeydown: (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); post(); } },
     });
-    const place = h('input', { placeholder: '場所（例: 清水寺）', 'aria-label': '場所' });
-    const when = h('input', { type: 'datetime-local', value: toLocalInput(), 'aria-label': '日時' });
+    const place = h('input', { placeholder: t('場所（例: 清水寺）'), 'aria-label': t('場所') });
+    const when = h('input', { type: 'datetime-local', value: toLocalInput(), 'aria-label': t('日時') });
     const mood = moodPicker();
-    const postBtn = h('button.btn.primary.jn-post', { type: 'button', onclick: () => post() }, icon('plus', 16), h('span', '記録を追加'));
+    const postBtn = h('button.btn.primary.jn-post', { type: 'button', onclick: () => post() }, icon('plus', 16), h('span', t('記録を追加')));
     const attachBtn = h('button.btn.jn-attach', {
       type: 'button', onclick: async () => pending.add(await pickFiles({ accept: ACCEPT })),
-    }, icon('upload', 16), h('span', '写真・動画'));
+    }, icon('upload', 16), h('span', t('写真・動画')));
 
     let posting = false;
     async function post() {
       if (posting) return;
       if (!text.value.trim() && !place.value.trim() && !pending.size && !attached.length) {
-        toast('本文・場所・写真のいずれかを入力してください'); text.focus(); return;
+        toast(t('本文・場所・写真のいずれかを入力してください')); text.focus(); return;
       }
-      posting = true; postBtn.disabled = true; postBtn.lastChild.textContent = '保存中…';
+      posting = true; postBtn.disabled = true; postBtn.lastChild.textContent = t('保存中…');
       try {
         const added = pending.size ? await addMediaFiles(tripId, pending.files) : [];
         const entry = await db.put('entries', {
@@ -343,16 +346,16 @@ export default {
         text.value = ''; place.value = ''; mood.value = ''; attached = []; pending.clear();
         when.value = toLocalInput();
         if (filter !== 'all' && filter !== groupKey(ymd(entry.datetime))) filter = 'all';
-        toast(added.length ? `記録しました（写真・動画 ${added.length} 件はアルバムにも追加）` : '記録しました');
+        toast(added.length ? t('記録しました（写真・動画 {n} 件はアルバムにも追加）', { n: added.length }) : t('記録しました'));
         await refresh();
       } catch (e) {
-        console.error(e); toast('保存に失敗しました: ' + e.message);
+        console.error(e); toast(t('保存に失敗しました: {msg}', { msg: e.message }));
       } finally {
-        posting = false; postBtn.disabled = false; postBtn.lastChild.textContent = '記録を追加';
+        posting = false; postBtn.disabled = false; postBtn.lastChild.textContent = t('記録を追加');
       }
     }
 
-    const composer = h('section.card.jn-composer', { 'aria-label': '記録を追加' },
+    const composer = h('section.card.jn-composer', { 'aria-label': t('記録を追加') },
       text,
       h('div.jn-meta',
         h('label.jn-inline', icon('map', 16), place),
@@ -362,10 +365,10 @@ export default {
       previews,
       h('div.jn-actions',
         attachBtn,
-        h('small.jn-tip.muted', 'ドロップ・貼り付けでも追加できます'),
+        h('small.jn-tip.muted', t('ドロップ・貼り付けでも追加できます')),
         postBtn,
       ),
-      h('div.jn-dropmsg', icon('upload', 28), h('span', 'ここにドロップして追加')),
+      h('div.jn-dropmsg', icon('upload', 28), h('span', t('ここにドロップして追加'))),
     );
     enableDrop(composer, (files) => pending.add(files));
 
@@ -376,14 +379,14 @@ export default {
       if (!files.length) return;
       e.preventDefault();
       const n = pending.add(files);
-      if (n) toast(`${n} 件の画像を追加しました`);
+      if (n) toast(t('{n} 件の画像を追加しました', { n }));
     };
     document.addEventListener('paste', onPaste);
 
     // ---- タイムライン ----
-    const chips = h('div.jn-chips', { role: 'tablist', 'aria-label': '日で絞り込み' });
+    const chips = h('div.jn-chips', { role: 'tablist', 'aria-label': t('日で絞り込み') });
     const timeline = h('div.jn-timeline');
-    const suggBox = h('section.jn-sugg', { 'aria-label': '写真から記録を書く', hidden: true });
+    const suggBox = h('section.jn-sugg', { 'aria-label': t('写真から記録を書く'), hidden: true });
     root.append(composer, suggBox, chips, timeline);
 
     // ---- 写真からの提案 ----
@@ -410,15 +413,15 @@ export default {
       return h('article.card.jn-sugg-card',
         h('div.jn-sugg-head',
           h('div.jn-sugg-text',
-            h('strong', `${fmtDate(ymd(sg.start))} ${hhmm(sg.start)}〜 の写真 ${sg.items.length}枚`),
-            h('span.muted', 'この時間の記録を書きませんか？')),
-          h('button.icon-btn.jn-sugg-x', { type: 'button', 'aria-label': 'この提案を閉じる', title: '閉じる', onclick: () => dismissSuggestion(sg) }, icon('close', 16)),
+            h('strong', t('{date} {time}〜 の写真 {n}枚', { date: fmtDate(ymd(sg.start)), time: hhmm(sg.start), n: sg.items.length })),
+            h('span.muted', t('この時間の記録を書きませんか？'))),
+          h('button.icon-btn.jn-sugg-x', { type: 'button', 'aria-label': t('この提案を閉じる'), title: t('閉じる'), onclick: () => dismissSuggestion(sg) }, icon('close', 16)),
         ),
         h('div.jn-sugg-row',
           h('div.jn-sugg-thumbs',
             shown.map((m) => h('img', { src: mediaURL(m, 'thumb'), alt: '', loading: 'lazy', decoding: 'async' })),
             rest > 0 ? h('span.jn-sugg-more', `+${rest}`) : null),
-          h('button.btn.small.jn-sugg-use', { type: 'button', onclick: () => useSuggestion(sg) }, icon('edit', 14), '記録にする'),
+          h('button.btn.small.jn-sugg-use', { type: 'button', onclick: () => useSuggestion(sg) }, icon('edit', 14), t('記録にする')),
         ),
       );
     }
@@ -430,7 +433,7 @@ export default {
       const more = list.length - vis.length;
       suggBox.replaceChildren(
         ...vis.map(suggCard),
-        more > 0 ? h('button.jn-sugg-morebtn', { type: 'button', onclick: () => { suggAll = true; renderSuggestions(); } }, `ほか ${more}件`) : null,
+        more > 0 ? h('button.jn-sugg-morebtn', { type: 'button', onclick: () => { suggAll = true; renderSuggestions(); } }, t('ほか {n}件', { n: more })) : null,
       );
       suggBox.hidden = !vis.length;
     }
@@ -441,11 +444,11 @@ export default {
     const groupKey = (d) => (first && d < first ? 'before' : last && d > last ? 'after' : d);
     const isOutside = (k) => k === 'before' || k === 'after';
     const groupLabel = (k, short = false) => {
-      if (k === 'before') return '出発前';
-      if (k === 'after') return '帰ったあと';
+      if (k === 'before') return t('出発前');
+      if (k === 'after') return t('帰ったあと');
       const i = dayIndex(k);
-      if (i >= 0) return short ? `${i + 1}日目` : `${i + 1}日目 ${fmtDate(k)}`;
-      return fmtDate(k) + (!short && k.slice(0, 4) !== String(new Date().getFullYear()) ? ` ${k.slice(0, 4)}` : '');
+      if (i >= 0) return short ? t('{n}日目', { n: i + 1 }) : t('{n}日目 {date}', { n: i + 1, date: fmtDate(k) });
+      return !short && k.slice(0, 4) !== String(new Date().getFullYear()) ? FULL_DATE.format(new Date(k + 'T00:00:00')) : fmtDate(k);
     };
     const keyOrder = (k) => (k === 'before' ? '0' : k === 'after' ? '2' : '1' + k);
 
@@ -475,32 +478,32 @@ export default {
         onclick: () => { filter = key; refresh(); },
       }, label, count ? h('span.jn-chip-n', count) : null);
       chips.replaceChildren(
-        chip('all', '全て', entries.length),
+        chip('all', t('全て'), entries.length),
         ...chipKeys.map((k) => chip(k, groupLabel(k, true), groups.get(k)?.length || 0)),
       );
       chips.hidden = !entries.length;
 
       if (!entries.length) {
         const firstSugg = suggestions[0];
-        timeline.replaceChildren(empty('journal', 'まだ記録がありません',
-          firstSugg ? 'アルバムの写真から、その時間の記録を書きはじめられます。'
-            : '旅の途中の「いま」を残しましょう。添付した写真・動画はアルバムにも追加されます。',
+        timeline.replaceChildren(empty('journal', t('まだ記録がありません'),
+          firstSugg ? t('アルバムの写真から、その時間の記録を書きはじめられます。')
+            : t('旅の途中の「いま」を残しましょう。添付した写真・動画はアルバムにも追加されます。'),
           firstSugg
-            ? h('button.btn', { type: 'button', onclick: () => useSuggestion(firstSugg) }, icon('album', 16), '写真から記録を書く')
+            ? h('button.btn', { type: 'button', onclick: () => useSuggestion(firstSugg) }, icon('album', 16), t('写真から記録を書く'))
             : h('button.btn', { type: 'button', onclick: () => { composer.scrollIntoView({ block: 'center', behavior: 'smooth' }); text.focus({ preventScroll: true }); } },
-              icon('edit', 16), '最初の記録を書く')));
+              icon('edit', 16), t('最初の記録を書く'))));
         return;
       }
 
       const shown = [...groups.keys()].sort((a, b) => keyOrder(a).localeCompare(keyOrder(b)))
         .filter((k) => filter === 'all' || k === filter);
       if (!shown.length) {
-        timeline.replaceChildren(h('div.jn-none.muted', `${groupLabel(filter)} の記録はまだありません。`));
+        timeline.replaceChildren(h('div.jn-none.muted', t('{group} の記録はまだありません。', { group: groupLabel(filter) })));
         return;
       }
 
       timeline.replaceChildren(...shown.map((k) => h('section.jn-day',
-        h('h3.jn-day-head', h('span', groupLabel(k)), h('small.muted', `${groups.get(k).length}件`)),
+        h('h3.jn-day-head', h('span', groupLabel(k)), h('small.muted', t('{n}件', { n: groups.get(k).length }))),
         h('ol.jn-list', groups.get(k).map((e) => entryCard(e, mediaById, isOutside(k)))),
       )));
     }
@@ -513,9 +516,9 @@ export default {
           h('div.jn-card-head',
             h('time.jn-time', { dateTime: e.datetime }, (withDate ? fmtDate(ymd(e.datetime)) + ' ' : '') + hhmm(e.datetime)),
             moodTag(e.mood),
-            h('button.icon-btn.jn-edit-btn', { type: 'button', 'aria-label': '編集', onclick: () => openEditor(e, mediaById, tripId, refresh) }, icon('edit', 16)),
+            h('button.icon-btn.jn-edit-btn', { type: 'button', 'aria-label': t('編集'), onclick: () => openEditor(e, mediaById, tripId, refresh) }, icon('edit', 16)),
           ),
-          e.place ? h('a.jn-place', { href: mapsURL(e.place), target: '_blank', rel: 'noopener noreferrer', title: 'Google マップで開く' },
+          e.place ? h('a.jn-place', { href: mapsURL(e.place), target: '_blank', rel: 'noopener noreferrer', title: t('Google マップで開く') },
             icon('map', 14), h('span', e.place)) : null,
           e.text ? h('p.jn-body', e.text) : null,
           mediaGrid(list),

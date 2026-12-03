@@ -1,7 +1,7 @@
 /* ===== 作品（旅アルバム・スライドショー・ムービーの入口と一覧） wk- ===== */
 .page.view-works { max-width: 760px; }
 .wk-make, .wk-list { margin-bottom: 26px; }
-.wk-head { display: flex; align-items: baseline; gap: 10px; margin: 4px 0 12px; }
+.wk-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 4px 0 12px; min-width: 0; }
 .wk-head h2 { font-size: 20px; }
 .wk-head small { font-size: 12px; }
 
@@ -16,7 +16,8 @@
   background: var(--sky-2); color: var(--sky-text); border: 2px solid var(--ink-line); }
 .wk-choice-text { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; line-height: 1.4; }
 .wk-choice-text strong { font-size: 16px; }
-.wk-choice-desc { font-size: 12px; color: var(--muted); }
+.wk-choice-desc { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.wk-choice-text strong { overflow-wrap: anywhere; }
 .wk-choice-go { display: grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0; border-radius: 50%; color: var(--muted); }
 
 .wk-choice.wk-primary { grid-column: 1 / -1; min-height: 112px; padding: 18px; gap: 16px; background: var(--accent); color: var(--accent-text); }
@@ -44,7 +45,7 @@
 .wk-item-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .wk-item-kind { display: flex; flex-wrap: wrap; gap: 4px; }
 .wk-item-title { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wk-item-text small { font-size: 12px; }
+.wk-item-text small { font-size: 12px; overflow-wrap: anywhere; }
 .wk-more { width: 44px; height: 44px; flex-shrink: 0; color: var(--text); }
 .wk-none { padding: 18px 4px; font-size: 14px; }
 .menu-item.wk-menu-danger, .menu-item.wk-menu-danger .icon { color: var(--danger); }

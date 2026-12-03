@@ -46,6 +46,7 @@
 .bk-chip:hover { background: var(--surface-2); }
 .bk-chip[aria-checked="true"], .bk-chip[aria-pressed="true"] { background: var(--sun); border-color: var(--ink-line); }
 .bk-chip small { font-size: 11px; color: var(--muted); }
+.bk-ed-chips .bk-chip { max-width: 100%; text-align: left; overflow-wrap: anywhere; }
 
 .bk-stage { width: min(100%, 540px, max(260px, calc((100dvh - 330px) * .8))); margin: 0 auto; }
 .bk-strip { display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain;
@@ -60,7 +61,7 @@
 .bk-nav-btn:disabled { opacity: .3; cursor: default; }
 .bk-count { min-width: 5em; text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
 .bk-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 12px; }
-.bk-actions .btn { min-height: 44px; }
+.bk-actions .btn { min-height: 44px; max-width: 100%; white-space: normal; text-align: center; }
 .bk-actions-sub { margin-top: 8px; }
 
 /* ---- 書き出しの進み具合 ---- */
@@ -87,6 +88,8 @@
 .bk-ed-photo-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .bk-ed-photo-ops { display: flex; flex-wrap: wrap; gap: 8px; }
 .bk-ed-ops { display: flex; flex-wrap: wrap; gap: 8px; }
+/* 英語など長い文言でもはみ出さないよう、ボタン内で折り返す */
+.bk-ed-ops .btn, .bk-ed-photo-ops .btn { max-width: 100%; white-space: normal; text-align: center; }
 .bk-focus { position: relative; width: 45%; flex-shrink: 0; border-radius: var(--radius-sm); overflow: hidden; touch-action: none; cursor: crosshair;
   background: var(--surface-2); border: 2px solid var(--border); }
 .bk-focus img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; user-select: none; }

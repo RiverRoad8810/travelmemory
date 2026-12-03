@@ -44,6 +44,7 @@
 .jn-mood.on { background: var(--sun-2); color: var(--sun-text); }
 .jn-mood.on .jn-mood-face { border-color: var(--sun); transform: scale(1.06); box-shadow: 0 0 0 2px var(--ink-line); }
 .jn-mood:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+.jn-mood-label { max-width: 76px; text-align: center; overflow-wrap: anywhere; }
 
 .jn-mood-tag { display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 2px 10px 2px 2px; border-radius: 999px;
   background: var(--surface-2); color: var(--text); font-size: 12px; font-weight: 800; white-space: nowrap; }

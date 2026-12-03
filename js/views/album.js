@@ -3,6 +3,8 @@ import { db, mediaURL, addMediaFiles, deleteMedia, onChange, MAX_IMAGE_BYTES, MA
 import { readExifDate } from '../exif.js';
 import { h, icon, modal, toast, confirmDialog, empty, pickFiles, fmtDate, tripDays, ymd, fmtDuration } from '../ui.js';
 import { saveOrShare, isNative } from '../native.js';
+// このファイルでは t をタグ名の変数に使っているので、翻訳関数は tr として読み込む
+import { t as tr, locale } from '../i18n.js';
 
 const SORT_KEY = 'tm-album-sort';
 
@@ -15,6 +17,8 @@ function fmtBytes(n) {
   return `${n.toFixed(i > 0 && n < 10 ? 1 : 0)} ${u[i]}`;
 }
 const pad = (n) => String(n).padStart(2, '0');
+/** 年・月・日・曜日（表示言語に合わせる） */
+const FULL_DATE = new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'numeric', day: 'numeric', weekday: 'short' });
 /** ISO -> datetime-local 用 'YYYY-MM-DDTHH:MM'（ローカル時刻） */
 function toLocalInput(iso) {
   if (!iso) return '';
@@ -24,8 +28,8 @@ function toLocalInput(iso) {
 }
 function fmtFull(iso) {
   const d = new Date(iso);
-  if (isNaN(d)) return '日時不明';
-  return `${d.getFullYear()}/${fmtDate(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (isNaN(d)) return tr('日時不明');
+  return `${FULL_DATE.format(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 function splitTags(str) { return String(str || '').split(/[,、，]/); }
 function normTags(arr) {
@@ -60,8 +64,8 @@ function debounce(fn, ms) {
 }
 
 // ---------- 一括取り込みの振り分け ----------
-/** 'YYYY-MM-DD' -> 'M/D' */
-function mdOf(s) { const [, m, d] = String(s).split('-'); return `${Number(m)}/${Number(d)}`; }
+/** 'YYYY-MM-DD' -> 'M/D'（表示言語の書式） */
+function mdOf(s) { return fmtDate(s, 'md'); }
 /** 旅の日程 { start, end }（'YYYY-MM-DD'）。日程が無ければ null */
 function tripRange(t) {
   if (!t?.startDate) return null;
@@ -71,7 +75,7 @@ function tripRange(t) {
 function countLabel(items) {
   const v = items.filter((it) => it.type === 'video').length;
   const p = items.length - v;
-  return [p ? `写真 ${p}枚` : '', v ? `動画 ${v}本` : ''].filter(Boolean).join('・');
+  return [p ? tr('写真 {n}枚', { n: p }) : '', v ? tr('動画 {n}本', { n: v }) : ''].filter(Boolean).join(tr('・'));
 }
 /** 各ファイルの撮影日時を読む（写真は EXIF → 更新日時、動画は更新日時）。中止されたら null */
 async function scanFiles(files, onStep, isStopped) {
@@ -113,7 +117,7 @@ export function classifyImport(items, trip, trips = []) {
 
 export default {
   id: 'album',
-  title: 'アルバム',
+  title: tr('アルバム'),
   icon: 'album',
 
   async render(root, ctx) {
@@ -142,8 +146,8 @@ export default {
     const dropOverlay = h('div.album-drop', { 'aria-hidden': 'true' },
       h('div.album-drop-inner',
         icon('upload', 44),
-        h('strong', 'ここにドロップして追加'),
-        h('span', '写真・動画をこの旅のアルバムに取り込みます'),
+        h('strong', tr('ここにドロップして追加')),
+        h('span', tr('写真・動画をこの旅のアルバムに取り込みます')),
       ));
     root.append(head, tools, progress, body, selBar, dropOverlay);
 
@@ -151,7 +155,7 @@ export default {
     const allTags = () => {
       const count = new Map();
       for (const m of S.all) for (const t of m.tags || []) count.set(t, (count.get(t) || 0) + 1);
-      return [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ja'));
+      return [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], locale));
     };
 
     function visible() {
@@ -171,13 +175,13 @@ export default {
     }
 
     function dayLabel(key) {
-      if (key === 'unknown') return { title: '日時不明', note: null };
+      if (key === 'unknown') return { title: tr('日時不明'), note: null };
       const i = days.indexOf(key);
-      if (i >= 0) return { title: `${i + 1}日目 ${fmtDate(key)}`, note: null };
+      if (i >= 0) return { title: tr('{n}日目 {date}', { n: i + 1, date: fmtDate(key) }), note: null };
       const thisYear = (days[0] || ymd()).slice(0, 4);
-      const title = (key.slice(0, 4) !== thisYear ? `${key.slice(0, 4)}年 ` : '') + fmtDate(key);
+      const title = key.slice(0, 4) !== thisYear ? FULL_DATE.format(new Date(key + 'T00:00:00')) : fmtDate(key);
       let note = null;
-      if (days.length) note = key < days[0] ? '旅行前' : '旅行後';
+      if (days.length) note = key < days[0] ? tr('旅行前') : tr('旅行後');
       return { title, note };
     }
 
@@ -208,15 +212,15 @@ export default {
       const size = S.all.reduce((s, m) => s + (m.blob?.size || 0), 0);
       head.replaceChildren(
         h('div.album-title',
-          h('h2', 'アルバム'),
-          h('p.album-stats.muted', S.loaded ? `写真 ${photos}枚・動画 ${videos}本・合計 ${fmtBytes(size)}` : '読み込み中…'),
+          h('h2', tr('アルバム')),
+          h('p.album-stats.muted', S.loaded ? tr('写真 {p}枚・動画 {v}本・合計 {size}', { p: photos, v: videos, size: fmtBytes(size) }) : tr('読み込み中…')),
         ),
         h('div.album-head-actions',
           S.all.length ? h('button.btn' + (S.selecting ? '.is-on' : ''), {
             type: 'button', onclick: () => setSelecting(!S.selecting), 'aria-pressed': String(S.selecting),
-          }, icon(S.selecting ? 'close' : 'check', 16), S.selecting ? '選択を終了' : '選択') : null,
+          }, icon(S.selecting ? 'close' : 'check', 16), S.selecting ? tr('選択を終了') : tr('選択')) : null,
           // 空のときは空状態のボタンだけにする（主ボタンは常に 1 つ）
-          S.all.length ? h('button.btn.primary', { type: 'button', onclick: upload, disabled: S.busy }, icon('plus', 16), '写真・動画を追加') : null,
+          S.all.length ? h('button.btn.primary', { type: 'button', onclick: upload, disabled: S.busy }, icon('plus', 16), tr('写真・動画を追加')) : null,
         ),
       );
     }
@@ -230,33 +234,33 @@ export default {
         video: S.all.filter((m) => m.type === 'video').length,
         fav: S.all.filter((m) => m.favorite).length,
       };
-      const seg = h('div.album-seg', { role: 'tablist', 'aria-label': '種類で絞り込み' },
-        [['all', '全て'], ['image', '写真'], ['video', '動画'], ['fav', 'お気に入り']].map(([k, label]) =>
+      const seg = h('div.album-seg', { role: 'tablist', 'aria-label': tr('種類で絞り込み') },
+        [['all', tr('全て')], ['image', tr('写真')], ['video', tr('動画')], ['fav', tr('お気に入り')]].map(([k, label]) =>
           h('button.album-seg-btn' + (S.filter === k ? '.active' : ''), {
             type: 'button', role: 'tab', 'aria-selected': String(S.filter === k),
             onclick: () => { S.filter = k; renderTools(); renderBody(); },
           }, k === 'fav' ? icon('heart', 14) : null, label, h('span.album-count', counts[k]))));
 
       const sort = h('select.album-sort', {
-        'aria-label': '並び順',
+        'aria-label': tr('並び順'),
         onchange: (e) => { S.sort = e.target.value; saveSort(S.sort); renderBody(); },
       },
-      h('option', { value: 'asc', selected: S.sort === 'asc' }, '撮影日時 昇順（古い順）'),
-      h('option', { value: 'desc', selected: S.sort === 'desc' }, '撮影日時 降順（新しい順）'));
+      h('option', { value: 'asc', selected: S.sort === 'asc' }, tr('撮影日時 昇順（古い順）')),
+      h('option', { value: 'desc', selected: S.sort === 'desc' }, tr('撮影日時 降順（新しい順）')));
 
       const tags = allTags();
       const tagsOpen = S.tagsOpen || !!S.tag;
       const tagToggle = tags.length ? h('button.album-tagtoggle' + (tagsOpen ? '.open' : '') + (S.tag ? '.active' : ''), {
         type: 'button', 'aria-expanded': String(tagsOpen), 'aria-controls': 'album-tagrow',
         onclick: () => { S.tagsOpen = !tagsOpen; if (!S.tagsOpen) S.tag = null; renderTools(); renderBody(); },
-      }, icon('tag', 15), h('span', S.tag ? S.tag : 'タグ'), icon(tagsOpen ? 'up' : 'down', 14)) : null;
+      }, icon('tag', 15), h('span', S.tag ? S.tag : tr('タグ')), icon(tagsOpen ? 'up' : 'down', 14)) : null;
 
-      const tagRow = tags.length && tagsOpen ? h('div.album-tagrow#album-tagrow', { role: 'group', 'aria-label': 'タグで絞り込み' },
+      const tagRow = tags.length && tagsOpen ? h('div.album-tagrow#album-tagrow', { role: 'group', 'aria-label': tr('タグで絞り込み') },
         tags.map(([t, n]) => h('button.album-tag' + (S.tag === t ? '.active' : ''), {
           type: 'button', 'aria-pressed': String(S.tag === t),
           onclick: () => { S.tag = S.tag === t ? null : t; if (!S.tag) S.tagsOpen = true; renderTools(); renderBody(); },
         }, icon('tag', 12), h('span.album-tag-name', t), h('span.album-count', n))),
-        S.tag ? h('button.album-tag.clear', { type: 'button', onclick: () => { S.tag = null; S.tagsOpen = true; renderTools(); renderBody(); } }, icon('close', 12), '解除') : null,
+        S.tag ? h('button.album-tag.clear', { type: 'button', onclick: () => { S.tag = null; S.tagsOpen = true; renderTools(); renderBody(); } }, icon('close', 12), tr('解除')) : null,
       ) : null;
 
       tools.replaceChildren(h('div.album-tools-row', seg, h('div.album-tools-sub', sort, tagToggle)), tagRow);
@@ -275,16 +279,16 @@ export default {
 
     function tileEl(m, ids) {
       const sel = S.selected.has(m.id);
-      const label = `${m.type === 'video' ? '動画' : '写真'} ${fmtFull(m.takenAt)}${m.caption ? ' ' + m.caption : ''}`;
+      const label = `${m.type === 'video' ? tr('動画') : tr('写真')} ${fmtFull(m.takenAt)}${m.caption ? ' ' + m.caption : ''}`;
       const tile = h('button.album-tile' + (sel ? '.selected' : ''), {
         type: 'button', dataset: { id: m.id }, 'aria-label': label,
         'aria-pressed': S.selecting ? String(sel) : null,
         onclick: () => (S.selecting ? toggleSel(m.id, tile) : openViewer(ids, m.id)),
       },
       thumbEl(m),
-      m.type === 'video' ? h('span.album-badge.video', icon('play', 10), m.duration ? fmtDuration(m.duration) : '動画') : null,
-      m.favorite ? h('span.album-fav', { title: 'お気に入り' }, icon('heart', 15)) : null,
-      ctx.trip.coverMediaId === m.id ? h('span.album-badge.cover', 'カバー') : null,
+      m.type === 'video' ? h('span.album-badge.video', icon('play', 10), m.duration ? fmtDuration(m.duration) : tr('動画')) : null,
+      m.favorite ? h('span.album-fav', { title: tr('お気に入り') }, icon('heart', 15)) : null,
+      ctx.trip.coverMediaId === m.id ? h('span.album-badge.cover', tr('カバー')) : null,
       S.selecting ? h('span.album-check', sel ? icon('check', 14) : null) : null,
       m.caption ? h('span.album-cap', m.caption) : null,
       );
@@ -294,15 +298,15 @@ export default {
     function renderBody() {
       root.classList.toggle('album-selecting', S.selecting);
       if (!S.all.length) {
-        body.replaceChildren(empty('album', 'まだ写真・動画がありません',
-          'ここに写真や動画をドラッグ＆ドロップするか、ボタンから追加してください。旅の記録で追加した写真もここに集まります。',
-          h('button.btn.primary', { type: 'button', onclick: upload }, icon('upload', 16), '写真・動画を追加')));
+        body.replaceChildren(empty('album', tr('まだ写真・動画がありません'),
+          tr('ここに写真や動画をドラッグ＆ドロップするか、ボタンから追加してください。旅の記録で追加した写真もここに集まります。'),
+          h('button.btn.primary', { type: 'button', onclick: upload }, icon('upload', 16), tr('写真・動画を追加'))));
         return;
       }
       const list = visible();
       if (!list.length) {
-        body.replaceChildren(empty('album', '条件に合う写真・動画がありません', '絞り込みを変更してください。',
-          h('button.btn', { type: 'button', onclick: () => { S.filter = 'all'; S.tag = null; S.tagsOpen = false; renderTools(); renderBody(); } }, '絞り込みを解除')));
+        body.replaceChildren(empty('album', tr('条件に合う写真・動画がありません'), tr('絞り込みを変更してください。'),
+          h('button.btn', { type: 'button', onclick: () => { S.filter = 'all'; S.tag = null; S.tagsOpen = false; renderTools(); renderBody(); } }, tr('絞り込みを解除'))));
         return;
       }
       const ids = list.map((m) => m.id);
@@ -321,14 +325,14 @@ export default {
           h('div.album-day-head',
             h('h3', title),
             note ? h('span.chip', note) : null,
-            h('span.album-day-count.muted', `${g.items.length}件`),
+            h('span.album-day-count.muted', tr('{n}件', { n: g.items.length })),
             S.selecting ? h('button.btn.small.album-day-sel', {
               type: 'button',
               onclick: () => {
                 for (const id of groupIds) { if (allSel) S.selected.delete(id); else S.selected.add(id); }
                 renderBody(); renderSelBar();
               },
-            }, allSel ? 'この日の選択を解除' : 'この日を選択') : null,
+            }, allSel ? tr('この日の選択を解除') : tr('この日を選択')) : null,
           ),
           h('div.album-grid', g.items.map((m) => tileEl(m, ids))),
         );
@@ -361,20 +365,20 @@ export default {
       const allVisSel = vis.length && vis.every((id) => S.selected.has(id));
       selBar.replaceChildren(
         h('div.album-selbar-info',
-          h('strong', `${n}件選択中`),
+          h('strong', tr('{n}件選択中', { n })),
           h('button.album-linkbtn', {
             type: 'button',
             onclick: () => {
               if (allVisSel) vis.forEach((id) => S.selected.delete(id)); else vis.forEach((id) => S.selected.add(id));
               renderBody(); renderSelBar();
             },
-          }, allVisSel ? '選択解除' : 'すべて選択'),
-          h('button.icon-btn.album-selbar-close', { type: 'button', 'aria-label': '選択を終了', onclick: () => setSelecting(false) }, icon('close', 18)),
+          }, allVisSel ? tr('選択解除') : tr('すべて選択')),
+          h('button.icon-btn.album-selbar-close', { type: 'button', 'aria-label': tr('選択を終了'), onclick: () => setSelecting(false) }, icon('close', 18)),
         ),
         h('div.album-selbar-actions',
-          h('button.btn.small', { type: 'button', disabled: !n, onclick: bulkFavorite }, icon('heart', 14), allFav ? 'お気に入り解除' : 'お気に入り'),
-          h('button.btn.small', { type: 'button', disabled: !n, onclick: bulkTag }, icon('tag', 14), 'タグ追加'),
-          h('button.btn.small.danger', { type: 'button', disabled: !n, onclick: bulkDelete }, icon('trash', 14), '削除'),
+          h('button.btn.small', { type: 'button', disabled: !n, onclick: bulkFavorite }, icon('heart', 14), allFav ? tr('お気に入り解除') : tr('お気に入り')),
+          h('button.btn.small', { type: 'button', disabled: !n, onclick: bulkTag }, icon('tag', 14), tr('タグ追加')),
+          h('button.btn.small.danger', { type: 'button', disabled: !n, onclick: bulkDelete }, icon('trash', 14), tr('削除')),
         ),
       );
     }
@@ -384,19 +388,19 @@ export default {
       if (!items.length) return;
       const val = !items.every((m) => m.favorite);
       for (const m of items) { m.favorite = val; await db.put('media', m); }
-      toast(val ? `${items.length}件をお気に入りにしました` : `${items.length}件のお気に入りを解除しました`);
+      toast(val ? tr('{n}件をお気に入りにしました', { n: items.length }) : tr('{n}件のお気に入りを解除しました', { n: items.length }));
       renderAll();
     }
 
     function bulkTag() {
       const items = selItems();
       if (!items.length) return;
-      const input = h('input', { placeholder: '例: 紅葉, 食べ物, 夜景', autocomplete: 'off' });
+      const input = h('input', { placeholder: tr('例: 紅葉, 食べ物, 夜景'), autocomplete: 'off' });
       const sugg = allTags().map(([t]) => t);
       const content = h('div.form',
-        h('label.field', h('span.field-label', `${items.length}件に追加するタグ（カンマ区切り）`), input),
+        h('label.field', h('span.field-label', tr('{n}件に追加するタグ（カンマ区切り）', { n: items.length })), input),
         sugg.length ? h('div.album-sugg',
-          h('span.hint', '使用中のタグ:'),
+          h('span.hint', tr('使用中のタグ:')),
           sugg.slice(0, 20).map((t) => h('button.album-tag', {
             type: 'button',
             onclick: () => {
@@ -408,14 +412,14 @@ export default {
       );
       const apply = async () => {
         const add = normTags(splitTags(input.value));
-        if (!add.length) { toast('タグを入力してください'); return false; }
+        if (!add.length) { toast(tr('タグを入力してください')); return false; }
         for (const m of items) { m.tags = normTags([...(m.tags || []), ...add]); await db.put('media', m); }
-        toast(`${items.length}件にタグを追加しました`);
+        toast(tr('{n}件にタグを追加しました', { n: items.length }));
         renderAll();
       };
       const dlg = modal({
-        title: 'タグを追加', content,
-        actions: [{ label: 'キャンセル' }, { label: '追加', primary: true, onClick: apply }],
+        title: tr('タグを追加'), content,
+        actions: [{ label: tr('キャンセル') }, { label: tr('追加'), primary: true, onClick: apply }],
       });
       input.addEventListener('keydown', async (e) => {
         if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if ((await apply()) !== false) dlg.close(); }
@@ -425,10 +429,10 @@ export default {
     async function bulkDelete() {
       const items = selItems();
       if (!items.length) return;
-      if (!(await confirmDialog(`選択した${items.length}件の写真・動画を削除します。旅の記録からも外れます。元に戻せません。`))) return;
+      if (!(await confirmDialog(tr('選択した{n}件の写真・動画を削除します。旅の記録からも外れます。元に戻せません。', { n: items.length }), { okLabel: tr('削除') }))) return;
       await removeMedia(items);
       S.selected.clear();
-      toast(`${items.length}件削除しました`);
+      toast(tr('{n}件削除しました', { n: items.length }));
       await load();
     }
 
@@ -452,16 +456,16 @@ export default {
     /** 選んだファイルを「撮影日の確認 → 振り分け確認 → 取り込み」の順で追加する */
     async function importFiles(files) {
       files = files.filter((f) => /^(image|video)\//.test(f.type));
-      if (!files.length) { toast('写真・動画のファイルを選んでください'); return; }
-      if (S.busy) { toast('取り込み中です。完了までお待ちください'); return; }
+      if (!files.length) { toast(tr('写真・動画のファイルを選んでください')); return; }
+      if (S.busy) { toast(tr('取り込み中です。完了までお待ちください')); return; }
       S.busy = true; renderHead();
       const ctl = importCtl = { stopped: false, stop() { this.stopped = true; }, closeModal: null };
       try {
         // 1. 撮影日時の確認
-        const bar = showProgress('写真を確認しています…', files.length, () => ctl.stop());
+        const bar = showProgress(tr('写真を確認しています…'), files.length, () => ctl.stop());
         const items = await scanFiles(files, bar.step, () => ctl.stopped || disposed);
         bar.done();
-        if (!items || disposed) { if (!disposed) toast('取り込みを中止しました'); return; }
+        if (!items || disposed) { if (!disposed) toast(tr('取り込みを中止しました')); return; }
 
         // 2. 振り分け（旅の日程が無ければそのまま全部この旅へ）
         const trips = await db.getAll('trips');
@@ -472,14 +476,14 @@ export default {
         } else {
           list = await confirmImport(plan, ctl);
           if (!list || disposed) return;
-          if (!list.length) { toast('追加する写真・動画がありません'); return; }
+          if (!list.length) { toast(tr('追加する写真・動画がありません')); return; }
         }
 
         // 3. 取り込み
         await runImport(list, ctl);
       } catch (e) {
         console.error(e);
-        if (!disposed) toast('取り込みに失敗しました: ' + (e.message || e));
+        if (!disposed) toast(tr('取り込みに失敗しました: {msg}', { msg: e.message || e }));
       } finally {
         if (importCtl === ctl) importCtl = null;
         S.busy = false;
@@ -493,12 +497,12 @@ export default {
       const barEl = h('div.album-progress-bar', { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(total), 'aria-label': label }, fill);
       const text = h('span.album-progress-text');
       const stopBtn = h('button.btn.small.album-progress-stop', {
-        type: 'button', onclick: () => { stopBtn.disabled = true; stopBtn.textContent = '中止しています…'; onStop(); },
-      }, '中止');
+        type: 'button', onclick: () => { stopBtn.disabled = true; stopBtn.textContent = tr('中止しています…'); onStop(); },
+      }, tr('中止'));
       progress.replaceChildren(h('div.album-progress-row', h('span.album-spinner'), text, stopBtn), barEl);
       progress.hidden = false;
       const step = (i) => {
-        text.textContent = `${label} ${i} / ${total}`;
+        text.textContent = tr('{label} {i} / {total}', { label, i, total });
         fill.style.width = `${total ? Math.round((i / total) * 100) : 0}%`;
         barEl.setAttribute('aria-valuenow', String(i));
       };
@@ -533,27 +537,27 @@ export default {
             thumbs(items));
         };
         const section = (title, total, ...kids) => h('section.album-imp-group',
-          h('h4.album-imp-title', h('span', title), h('span.chip', `${total}件`)), ...kids);
+          h('h4.album-imp-title', h('span', title), h('span.chip', tr('{n}件', { n: total }))), ...kids);
 
         const { own, inRange, others, outside } = plan;
         const otherTotal = others.reduce((s, g) => s + g.items.length, 0);
         const content = h('div.album-imp',
-          h('p.album-imp-lead.muted', '撮影日で振り分けました。追加するものにチェックを入れてください。'),
-          inRange.length ? section(`この旅の期間（${mdOf(own.start)}〜${mdOf(own.end)}）`, inRange.length,
-            choice('この旅に追加する', inRange, ctx.trip, true)) : null,
-          others.length ? section('ほかの旅の期間', otherTotal,
-            ...others.map((g) => choice(`『${g.trip.title || '無題の旅'}』に追加する（${mdOf(g.range.start)}〜${mdOf(g.range.end)}）`, g.items, g.trip, true))) : null,
-          outside.length ? section('期間外', outside.length,
-            h('p.album-imp-note.muted', '旅の日程の前後に撮られたものです。'),
-            choice('この旅に追加する', outside, ctx.trip, false)) : null,
+          h('p.album-imp-lead.muted', tr('撮影日で振り分けました。追加するものにチェックを入れてください。')),
+          inRange.length ? section(tr('この旅の期間（{start}〜{end}）', { start: mdOf(own.start), end: mdOf(own.end) }), inRange.length,
+            choice(tr('この旅に追加する'), inRange, ctx.trip, true)) : null,
+          others.length ? section(tr('ほかの旅の期間'), otherTotal,
+            ...others.map((g) => choice(tr('『{title}』に追加する（{start}〜{end}）', { title: g.trip.title || tr('無題の旅'), start: mdOf(g.range.start), end: mdOf(g.range.end) }), g.items, g.trip, true))) : null,
+          outside.length ? section(tr('期間外'), outside.length,
+            h('p.album-imp-note.muted', tr('旅の日程の前後に撮られたものです。')),
+            choice(tr('この旅に追加する'), outside, ctx.trip, false)) : null,
         );
 
         const m = modal({
-          title: '追加する写真・動画の確認', content,
+          title: tr('追加する写真・動画の確認'), content,
           actions: [
-            { label: 'キャンセル' },
+            { label: tr('キャンセル') },
             {
-              label: '追加する', primary: true,
+              label: tr('追加する'), primary: true,
               onClick: () => { result = choices.filter((c) => c.input.checked).flatMap((c) => c.items.map((it) => ({ ...it, target: c.target }))); },
             },
           ],
@@ -564,7 +568,7 @@ export default {
         function update() {
           const n = choices.reduce((s, c) => s + (c.input.checked ? c.items.length : 0), 0);
           if (!okBtn) return;
-          okBtn.textContent = n ? `${n}件を追加する` : '追加する';
+          okBtn.textContent = n ? tr('{n}件を追加する', { n }) : tr('追加する');
           okBtn.disabled = !n;
         }
         update();
@@ -595,7 +599,7 @@ export default {
       let added = 0;
       const perTrip = new Map(); // 他の旅に追加した件数
       if (queue.length) {
-        const bar = showProgress('追加しています…', queue.length, () => ctl.stop());
+        const bar = showProgress(tr('追加しています…'), queue.length, () => ctl.stop());
         for (let i = 0; i < queue.length; i++) {
           if (ctl.stopped || disposed) break;
           const it = queue[i];
@@ -603,7 +607,7 @@ export default {
             const n = (await addMediaFiles(it.target.id, [it.file])).length;
             added += n;
             if (n && it.target.id !== ctx.tripId) {
-              const p = perTrip.get(it.target.id) || { title: it.target.title || '無題の旅', n: 0 };
+              const p = perTrip.get(it.target.id) || { title: it.target.title || tr('無題の旅'), n: 0 };
               p.n += n; perTrip.set(it.target.id, p);
             }
           } catch (e) { console.error(e); }
@@ -612,12 +616,13 @@ export default {
       }
       if (disposed) return;
 
-      const extra = [...perTrip.values()].map((p) => `『${p.title}』に ${p.n}件`).join('、');
-      if (ctl.stopped) toast(`中止しました。${added}件を追加しました${extra ? `（${extra}）` : ''}`, 4000);
-      else if (added) toast(`${added}件を追加しました${extra ? `（${extra}）` : ''}`, 4000);
-      else if (queue.length) toast('追加できませんでした');
-      if (dup) toast(`同じ${dupVideo ? '写真・動画' : '写真'} ${dup}${dupVideo ? '件' : '枚'}はスキップしました`, 4000);
-      if (big) toast(`${big}件は大きすぎるため追加しませんでした（写真は ${MAX_IMAGE_BYTES / 1048576} MB・動画は ${MAX_VIDEO_BYTES / 1048576} MB まで）`, 5000);
+      const extra = [...perTrip.values()].map((p) => tr('『{title}』に {n}件', { title: p.title, n: p.n })).join(tr('、'));
+      const msg = extra ? tr('{n}件を追加しました（{detail}）', { n: added, detail: extra }) : tr('{n}件を追加しました', { n: added });
+      if (ctl.stopped) toast(tr('中止しました。{result}', { result: msg }), 4000);
+      else if (added) toast(msg, 4000);
+      else if (queue.length) toast(tr('追加できませんでした'));
+      if (dup) toast(dupVideo ? tr('同じ写真・動画 {n}件はスキップしました', { n: dup }) : tr('同じ写真 {n}枚はスキップしました', { n: dup }), 4000);
+      if (big) toast(tr('{n}件は大きすぎるため追加しませんでした（写真は {img} MB・動画は {vid} MB まで）', { n: big, img: MAX_IMAGE_BYTES / 1048576, vid: MAX_VIDEO_BYTES / 1048576 }), 5000);
     }
 
     // ---------- ドラッグ＆ドロップ ----------
@@ -669,13 +674,13 @@ export default {
       const counter = h('span.av-counter');
       const nameEl = h('span.av-name');
       const media = h('div.av-media');
-      const prevBtn = h('button.av-nav.prev', { type: 'button', 'aria-label': '前へ', onclick: () => go(-1) }, icon('back', 28));
-      const nextBtn = h('button.av-nav.next', { type: 'button', 'aria-label': '次へ', onclick: () => go(1) }, icon('back', 28));
+      const prevBtn = h('button.av-nav.prev', { type: 'button', 'aria-label': tr('前へ'), onclick: () => go(-1) }, icon('back', 28));
+      const nextBtn = h('button.av-nav.next', { type: 'button', 'aria-label': tr('次へ'), onclick: () => go(1) }, icon('back', 28));
       const stage = h('div.av-stage', media, prevBtn, nextBtn);
-      const panel = h('aside.av-panel', { 'aria-label': '写真の情報' });
-      const infoBtn = h('button.av-icon', { type: 'button', 'aria-label': '情報パネルの表示切替', title: '情報', onclick: () => el.classList.toggle('no-panel') }, icon('edit', 20));
-      const closeBtn = h('button.av-icon', { type: 'button', 'aria-label': '閉じる', title: '閉じる（Esc）', onclick: () => close() }, icon('close', 22));
-      const el = h('div.album-viewer', { role: 'dialog', 'aria-modal': 'true', 'aria-label': '写真・動画ビューア' },
+      const panel = h('aside.av-panel', { 'aria-label': tr('写真の情報') });
+      const infoBtn = h('button.av-icon', { type: 'button', 'aria-label': tr('情報パネルの表示切替'), title: tr('情報'), onclick: () => el.classList.toggle('no-panel') }, icon('edit', 20));
+      const closeBtn = h('button.av-icon', { type: 'button', 'aria-label': tr('閉じる'), title: tr('閉じる（Esc）'), onclick: () => close() }, icon('close', 22));
+      const el = h('div.album-viewer', { role: 'dialog', 'aria-modal': 'true', 'aria-label': tr('写真・動画ビューア') },
         h('div.av-top', h('div.av-top-text', counter, nameEl), h('div.av-top-actions', infoBtn, closeBtn)),
         h('div.av-main', stage, panel),
       );
@@ -751,14 +756,14 @@ export default {
       function renderPanel(m) {
         const id = m.id;
         // キャプション
-        const cap = h('textarea.av-caption', { rows: 3, placeholder: 'キャプションを入力…', value: m.caption || '' });
+        const cap = h('textarea.av-caption', { rows: 3, placeholder: tr('キャプションを入力…'), value: m.caption || '' });
         pendingCaption = debounce(() => save(id, { caption: cap.value.trim() }), 500);
         cap.addEventListener('input', () => pendingCaption());
         cap.addEventListener('blur', () => pendingCaption.flush());
 
         // タグ（チップ入力）
         const tagWrap = h('div.av-tags');
-        const tagInput = h('input.av-tag-input', { placeholder: 'タグを追加（Enter / カンマ）', autocomplete: 'off', enterKeyHint: 'done' });
+        const tagInput = h('input.av-tag-input', { placeholder: tr('タグを追加（Enter / カンマ）'), autocomplete: 'off', enterKeyHint: 'done' });
         const suggWrap = h('div.av-sugg');
         drawTags = () => {
           const mm = byId(id);
@@ -766,11 +771,11 @@ export default {
           const tags = mm.tags || [];
           tagWrap.replaceChildren(
             ...tags.map((t) => h('span.av-tag', icon('tag', 12), h('span.album-tag-name', t),
-              h('button', { type: 'button', 'aria-label': `タグ「${t}」を削除`, onclick: () => setTags(tags.filter((x) => x !== t)) }, icon('close', 12)))),
+              h('button', { type: 'button', 'aria-label': tr('タグ「{tag}」を削除', { tag: t }), onclick: () => setTags(tags.filter((x) => x !== t)) }, icon('close', 12)))),
             tagInput,
           );
           const sugg = allTags().map(([t]) => t).filter((t) => !tags.includes(t)).slice(0, 12);
-          suggWrap.replaceChildren(...sugg.map((t) => h('button.album-tag', { type: 'button', 'aria-label': `タグ「${t}」を追加`, onclick: () => setTags([...tags, t]) }, icon('plus', 12), h('span.album-tag-name', t))));
+          suggWrap.replaceChildren(...sugg.map((t) => h('button.album-tag', { type: 'button', 'aria-label': tr('タグ「{tag}」を追加', { tag: t }), onclick: () => setTags([...tags, t]) }, icon('plus', 12), h('span.album-tag-name', t))));
           suggWrap.hidden = !sugg.length;
         };
         const setTags = async (tags) => {
@@ -803,7 +808,7 @@ export default {
           if (isNaN(d)) return;
           await save(id, { takenAt: d.toISOString() });
           nameEl.textContent = fmtFull(d.toISOString());
-          toast('撮影日時を更新しました');
+          toast(tr('撮影日時を更新しました'));
         });
 
         // ボタン類
@@ -823,45 +828,45 @@ export default {
             await ctx.refreshTrip();
             refreshButtons();
             renderBody();
-            toast('旅のカバーに設定しました');
+            toast(tr('旅のカバーに設定しました'));
           },
         });
         const dlBtn = h('button.btn', {
           type: 'button',
           onclick: async () => {
             const mm = byId(id);
-            if (!mm?.blob) { toast('ファイルが見つかりません'); return; }
-            try { await saveOrShare(mm.blob, mm.name || `${mm.type}-${mm.id}`); } catch (e) { toast(e.message || '保存できませんでした'); }
+            if (!mm?.blob) { toast(tr('ファイルが見つかりません')); return; }
+            try { await saveOrShare(mm.blob, mm.name || `${mm.type}-${mm.id}`); } catch (e) { toast(e.message || tr('保存できませんでした')); }
           },
-        }, icon('download', 16), isNative() ? '保存・共有' : 'ダウンロード');
+        }, icon('download', 16), isNative() ? tr('保存・共有') : tr('ダウンロード'));
         const delBtn = h('button.btn.danger', {
           type: 'button',
           onclick: async () => {
             const mm = byId(id);
             if (!mm) return;
-            if (!(await confirmDialog(`この${mm.type === 'video' ? '動画' : '写真'}を削除します。旅の記録からも外れます。元に戻せません。`))) return;
+            if (!(await confirmDialog(mm.type === 'video' ? tr('この動画を削除します。旅の記録からも外れます。元に戻せません。') : tr('この写真を削除します。旅の記録からも外れます。元に戻せません。'), { okLabel: tr('削除') }))) return;
             pendingCaption?.cancel();
             await removeMedia([mm]);
             S.all = S.all.filter((x) => x.id !== id);
             S.selected.delete(id);
-            toast('削除しました');
+            toast(tr('削除しました'));
             renderAll();
             sync();
           },
-        }, icon('trash', 16), '削除');
+        }, icon('trash', 16), tr('削除'));
 
         const info = [
           m.name,
           m.blob?.size ? fmtBytes(m.blob.size) : null,
           m.width && m.height ? `${m.width}×${m.height}` : null,
           m.type === 'video' && m.duration ? fmtDuration(m.duration) : null,
-        ].filter(Boolean).join(' ・ ');
+        ].filter(Boolean).join(tr(' ・ '));
 
         panel.replaceChildren(
           h('div.av-actions', favBtn, coverBtn),
-          h('label.field', h('span.field-label', 'キャプション'), cap),
-          h('div.field', h('span.field-label', 'タグ'), tagWrap, suggWrap),
-          h('label.field', h('span.field-label', '撮影日時'), when, h('small.hint', '日時を直すと、日ごとのまとまりも変わります')),
+          h('label.field', h('span.field-label', tr('キャプション')), cap),
+          h('div.field', h('span.field-label', tr('タグ')), tagWrap, suggWrap),
+          h('label.field', h('span.field-label', tr('撮影日時')), when, h('small.hint', tr('日時を直すと、日ごとのまとまりも変わります'))),
           h('div.av-actions', dlBtn, delBtn),
         );
         if (info) panel.append(h('p.av-info.muted', info));
@@ -875,11 +880,11 @@ export default {
         if (!m || !favBtn) return;
         favBtn.classList.toggle('is-fav', !!m.favorite);
         favBtn.setAttribute('aria-pressed', String(!!m.favorite));
-        favBtn.replaceChildren(icon('heart', 16), m.favorite ? 'お気に入り済み' : 'お気に入り');
+        favBtn.replaceChildren(icon('heart', 16), m.favorite ? tr('お気に入り済み') : tr('お気に入り'));
         const isCover = ctx.trip.coverMediaId === m.id;
         const canCover = m.type === 'image' || !!m.thumb;
         coverBtn.disabled = isCover || !canCover;
-        coverBtn.replaceChildren(icon(isCover ? 'check' : 'album', 16), isCover ? 'カバーに設定済み' : 'カバーに設定');
+        coverBtn.replaceChildren(icon(isCover ? 'check' : 'album', 16), isCover ? tr('カバーに設定済み') : tr('カバーに設定'));
       }
 
       /** 一覧の再読込後に呼ばれる（削除済みを除外、表示中の項目が変わったら再描画） */
@@ -914,7 +919,7 @@ export default {
 
     /** 読み込み中のプレースホルダー（日見出し + タイル） */
     function skeleton() {
-      return h('div.album-loading', { 'aria-busy': 'true', 'aria-label': '読み込み中' },
+      return h('div.album-loading', { 'aria-busy': 'true', 'aria-label': tr('読み込み中') },
         h('div.album-sk-head.album-sk.skeleton'),
         h('div.album-grid', Array.from({ length: 9 }, () => h('div.album-sk-tile.album-sk.skeleton'))));
     }

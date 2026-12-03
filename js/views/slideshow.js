@@ -2,14 +2,14 @@
 // ルート: #/trip/:id/slideshow/new（新規）, #/trip/:id/slideshow/:showId（編集）。
 // 一覧と再生の入口は「作品」タブ（works.js）。素の #/trip/:id/slideshow は作品タブへ転送する。
 import { db, mediaURL } from '../db.js';
-import { h, icon, toast, confirmDialog, pickFiles, field, fmtDate, ymd, tripDays, fmtDuration, WEEK } from '../ui.js';
+import { h, icon, toast, confirmDialog, pickFiles, field, fmtDate, ymd, tripDays, fmtDuration } from '../ui.js';
+import { t as tr } from '../i18n.js';
 
 const DEFAULTS = {
   duration: 5, transition: 'fade', caption: true, date: true, titleCard: true,
   loop: false, shuffle: false, includeVideo: true, bgmBlob: null, bgmName: '',
 };
-const TRANSITIONS = [['fade', 'フェード'], ['slide', 'スライド'], ['zoom', 'ズーム（Ken Burns）'], ['random', 'ランダム']];
-const TRANS_LABEL = Object.fromEntries(TRANSITIONS);
+const TRANSITIONS = [['fade', tr('フェード')], ['slide', tr('スライド')], ['zoom', tr('ズーム（Ken Burns）')], ['random', tr('ランダム')]];
 const VIDEO_CAP = 30;      // 動画は最長 30 秒で次へ
 const TITLE_SEC = 4.5;     // タイトルカードの表示秒数
 const T_MS = 1100;         // トランジション時間
@@ -31,8 +31,7 @@ function estimate(list, s) {
   return list.reduce((t, m) => t + slideSec(m, s), 0) + (s.titleCard ? TITLE_SEC : 0);
 }
 function jpDate(iso) {
-  const d = new Date(iso);
-  return `${d.getMonth() + 1}月${d.getDate()}日（${WEEK[d.getDay()]}）`;
+  return fmtDate(iso, 'long');
 }
 function dotRange(trip) {
   if (!trip.startDate) return '';
@@ -45,7 +44,7 @@ function dotRange(trip) {
 
 export default {
   id: 'slideshow',
-  title: 'スライドショー',
+  title: tr('スライドショー'),
   icon: 'slideshow',
 
   async render(root, ctx) {
@@ -74,7 +73,7 @@ export default {
       const map = mediaMap();
       const state = {
         id: show?.id,
-        title: show?.title || `スライドショー ${shows.length + 1}`,
+        title: show?.title || tr('スライドショー {n}', { n: shows.length + 1 }),
         mediaIds: (show?.mediaIds || []).filter((id) => map.has(id)),
         settings: { ...DEFAULTS, ...(show?.settings || {}) },
         createdAt: show?.createdAt,
@@ -127,7 +126,7 @@ export default {
           });
           btn._list = list;
           return h('section.ss-day',
-            h('div.ss-day-head', h('span', dayLabel(d)), h('small.muted', `${list.length}件`), btn),
+            h('div.ss-day-head', h('span', dayLabel(d)), h('small.muted', tr('{n}件', { n: list.length })), btn),
             h('div.ss-tiles', list.map((m) => {
               const tile = h('button.ss-tile', { type: 'button', onclick: () => toggle(m.id), title: m.caption || m.name || '' },
                 h('img', { src: mediaURL(m, 'thumb'), alt: m.caption || '', loading: 'lazy', draggable: false }),
@@ -160,7 +159,7 @@ export default {
       function buildOrder() {
         const list = selected();
         if (!list.length) {
-          orderList.replaceChildren(h('li.ss-order-empty', '左の写真をタップして追加してください。'));
+          orderList.replaceChildren(h('li.ss-order-empty', tr('左の写真をタップして追加してください。')));
           return;
         }
         orderList.replaceChildren(...list.map((m, i) => {
@@ -190,13 +189,13 @@ export default {
           h('span.ss-idx', String(i + 1)),
           h('img', { src: mediaURL(m, 'thumb'), alt: '', draggable: false }),
           h('div.ss-row-text',
-            h('span', m.caption || m.name || (m.type === 'video' ? '動画' : '写真')),
-            h('small.muted', [jpDate(takenKey(m)), m.type === 'video' ? `動画 ${fmtDuration(slideSec(m, S))}` : ''].filter(Boolean).join(' · ')),
+            h('span', m.caption || m.name || (m.type === 'video' ? tr('動画@@種類') : tr('写真@@種類'))),
+            h('small.muted', [jpDate(takenKey(m)), m.type === 'video' ? tr('動画 {len}', { len: fmtDuration(slideSec(m, S)) }) : ''].filter(Boolean).join(' · ')),
           ),
           h('div.ss-row-btns',
-            h('button.icon-btn.ss-up', { 'aria-label': '上へ', disabled: i === 0, onclick: () => move(i, i - 1) }, icon('up', 16)),
-            h('button.icon-btn.ss-down', { 'aria-label': '下へ', disabled: i === list.length - 1, onclick: () => move(i, i + 1) }, icon('down', 16)),
-            h('button.icon-btn', { 'aria-label': '外す', onclick: () => toggle(m.id) }, icon('close', 16)),
+            h('button.icon-btn.ss-up', { 'aria-label': tr('上へ'), disabled: i === 0, onclick: () => move(i, i - 1) }, icon('up', 16)),
+            h('button.icon-btn.ss-down', { 'aria-label': tr('下へ'), disabled: i === list.length - 1, onclick: () => move(i, i + 1) }, icon('down', 16)),
+            h('button.icon-btn', { 'aria-label': tr('外す'), onclick: () => toggle(m.id) }, icon('close', 16)),
           ),
           );
           return li;
@@ -214,47 +213,47 @@ export default {
         }
         pickerGrid.querySelectorAll('.ss-day-toggle').forEach((b) => {
           const all = b._list.every((m) => pos.has(m.id));
-          b.textContent = all ? 'この日を外す' : 'この日を選択';
+          b.textContent = all ? tr('この日を外す') : tr('この日を選択');
         });
         buildOrder();
         const list = selected();
-        orderCount.textContent = `${list.length}件`;
-        totalLen.textContent = list.length ? `約 ${fmtDuration(estimate(list, S))}` : '';
-        saveCount.textContent = list.length ? `${list.length}件 · 約 ${fmtDuration(estimate(list, S))}` : '写真を選んでください';
+        orderCount.textContent = tr('{n}件', { n: list.length });
+        totalLen.textContent = list.length ? tr('約 {len}', { len: fmtDuration(estimate(list, S)) }) : '';
+        saveCount.textContent = list.length ? tr('{n}件 · 約 {len}', { n: list.length, len: fmtDuration(estimate(list, S)) }) : tr('写真を選んでください');
         favBtn.disabled = !pool().some((m) => m.favorite);
       }
 
       // ---- クイック選択 ----
-      const favBtn = h('button.btn.small', { onclick: () => setSelection(pool().filter((m) => m.favorite).map((m) => m.id)) }, icon('heart', 14), 'お気に入りのみ');
+      const favBtn = h('button.btn.small', { onclick: () => setSelection(pool().filter((m) => m.favorite).map((m) => m.id)) }, icon('heart', 14), tr('お気に入りのみ'));
       const daySel = h('select.ss-daysel', {
         onchange: () => {
           const d = daySel.value; daySel.value = '';
           if (!d) return;
           const ids = pool().filter((m) => ymd(takenKey(m)) === d).map((m) => m.id);
           setSelection(ids);
-          toast(`${dayLabel(d)} の ${ids.length}件を選択しました`);
+          toast(tr('{day} の {n}件を選択しました', { day: dayLabel(d), n: ids.length }));
         },
       });
       const fillDaySel = () => {
         const ds = [...new Set(pool().map((m) => ymd(takenKey(m))))];
-        daySel.replaceChildren(h('option', { value: '' }, '日ごと…'), ...ds.map((d) => h('option', { value: d }, dayLabel(d))));
+        daySel.replaceChildren(h('option', { value: '' }, tr('日ごと…')), ...ds.map((d) => h('option', { value: d }, dayLabel(d))));
       };
       fillDaySel();
 
       const quick = h('div.ss-quick',
-        h('button.btn.small', { onclick: () => setSelection(pool().map((m) => m.id)) }, icon('check', 14), '全て'),
+        h('button.btn.small', { onclick: () => setSelection(pool().map((m) => m.id)) }, icon('check', 14), tr('全て')),
         favBtn,
         daySel,
-        h('button.btn.small', { onclick: () => setSelection([]) }, '選択解除'),
+        h('button.btn.small', { onclick: () => setSelection([]) }, tr('選択解除')),
       );
 
       // ---- 設定 ----
-      const durOut = h('output.ss-dur-out', `${S.duration}秒`);
+      const durOut = h('output.ss-dur-out', tr('{n}秒', { n: S.duration }));
       const durRange = h('input', {
         type: 'range', min: 2, max: 10, step: 1, value: S.duration,
-        oninput: () => { S.duration = Number(durRange.value); durOut.textContent = `${S.duration}秒`; refresh(); },
+        oninput: () => { S.duration = Number(durRange.value); durOut.textContent = tr('{n}秒', { n: S.duration }); refresh(); },
       });
-      const seg = h('div.ss-seg', { role: 'radiogroup', 'aria-label': 'トランジション' }, TRANSITIONS.map(([v, label]) =>
+      const seg = h('div.ss-seg', { role: 'radiogroup', 'aria-label': tr('トランジション') }, TRANSITIONS.map(([v, label]) =>
         h('button.ss-seg-btn' + (S.transition === v ? '.on' : ''), {
           type: 'button', role: 'radio', 'aria-checked': S.transition === v ? 'true' : 'false',
           onclick: (e) => {
@@ -275,20 +274,20 @@ export default {
         stopPreview();
         if (!S.bgmBlob) {
           bgmBox.replaceChildren(
-            h('button.btn', { onclick: chooseBgm }, icon('music', 16), 'BGM を選ぶ'),
-            h('small.hint', '端末内の音声ファイル（mp3 / m4a など）。フェードイン・アウトします。'),
+            h('button.btn', { onclick: chooseBgm }, icon('music', 16), tr('BGM を選ぶ')),
+            h('small.hint', tr('端末内の音声ファイル（mp3 / m4a など）。フェードイン・アウトします。')),
           );
           return;
         }
         const pv = h('button.icon-btn', {
-          'aria-label': '試聴', title: '試聴',
+          'aria-label': tr('試聴'), title: tr('試聴'),
           onclick: () => {
             if (previewAudio) { stopPreview(); pv.replaceChildren(icon('play', 16)); return; }
             previewURL = URL.createObjectURL(S.bgmBlob);
             previewAudio = new Audio(previewURL);
             previewAudio.volume = BGM_VOL;
             previewAudio.onended = () => { stopPreview(); pv.replaceChildren(icon('play', 16)); };
-            previewAudio.play().catch(() => toast('この音声は再生できません'));
+            previewAudio.play().catch(() => toast(tr('この音声は再生できません')));
             pv.replaceChildren(icon('pause', 16));
           },
         }, icon('play', 16));
@@ -296,60 +295,60 @@ export default {
           h('span.ss-bgm-icon', icon('music', 16)),
           h('span.ss-bgm-name', S.bgmName || 'BGM'),
           pv,
-          h('button.icon-btn', { 'aria-label': 'BGM を変更', title: '変更', onclick: chooseBgm }, icon('edit', 16)),
-          h('button.icon-btn', { 'aria-label': 'BGM を外す', title: '外す', onclick: () => { S.bgmBlob = null; S.bgmName = ''; renderBgm(); } }, icon('trash', 16)),
+          h('button.icon-btn', { 'aria-label': tr('BGM を変更'), title: tr('変更'), onclick: chooseBgm }, icon('edit', 16)),
+          h('button.icon-btn', { 'aria-label': tr('BGM を外す'), title: tr('外す'), onclick: () => { S.bgmBlob = null; S.bgmName = ''; renderBgm(); } }, icon('trash', 16)),
         ));
       }
       async function chooseBgm() {
         const [f] = await pickFiles({ accept: 'audio/*', multiple: false });
         if (!f) return;
-        if (f.type && !f.type.startsWith('audio')) { toast('音声ファイルを選んでください'); return; }
+        if (f.type && !f.type.startsWith('audio')) { toast(tr('音声ファイルを選んでください')); return; }
         S.bgmBlob = f; S.bgmName = f.name.replace(/\.[^.]+$/, '');
         renderBgm();
       }
       renderBgm();
 
-      const titleInput = h('input', { value: state.title, maxLength: 60, placeholder: '例: 京都 紅葉の3日間', oninput: () => { state.title = titleInput.value; } });
+      const titleInput = h('input', { value: state.title, maxLength: 60, placeholder: tr('例: 京都 紅葉の3日間'), oninput: () => { state.title = titleInput.value; } });
 
       // ---- 保存・戻る ----
       const back = async () => {
-        if (isDirty() && !(await confirmDialog('変更を保存せずに作品へ戻りますか？', { okLabel: '破棄して戻る' }))) return;
+        if (isDirty() && !(await confirmDialog(tr('変更を保存せずに作品へ戻りますか？'), { okLabel: tr('破棄して戻る') }))) return;
         ctx.navigate(worksHash);
       };
       const preview = () => {
-        if (!state.mediaIds.length) { toast('写真を選んでください'); return; }
+        if (!state.mediaIds.length) { toast(tr('写真を選んでください')); return; }
         stopPreview(); renderBgm();
         play({ title: state.title, mediaIds: state.mediaIds, settings: S });
       };
       const save = async () => {
-        if (!state.mediaIds.length) { toast('写真を1枚以上選んでください'); return; }
+        if (!state.mediaIds.length) { toast(tr('写真を1枚以上選んでください')); return; }
         const obj = {
-          id: state.id, tripId, title: state.title.trim() || '無題のスライドショー',
+          id: state.id, tripId, title: state.title.trim() || tr('無題のスライドショー'),
           mediaIds: [...state.mediaIds], settings: { ...S },
           createdAt: state.createdAt || new Date().toISOString(),
         };
         try {
           await db.put('shows', obj);
         } catch (e) {
-          console.error(e); toast('保存に失敗しました'); return;
+          console.error(e); toast(tr('保存に失敗しました')); return;
         }
-        toast('保存しました');
+        toast(tr('保存しました'));
         if (!disposed) location.replace(worksHash); // 戻るで編集画面に戻らないように
       };
 
       buildPicker();
       root.replaceChildren(
         h('div.section-head.ss-edit-head',
-          h('button.btn.small.ss-back', { onclick: back }, icon('back', 14), '作品'),
-          h('h2', show ? 'スライドショーを編集' : '新しいスライドショー'),
+          h('button.btn.small.ss-back', { onclick: back }, icon('back', 14), tr('作品')),
+          h('h2', show ? tr('スライドショーを編集') : tr('新しいスライドショー')),
           h('div.toolbar',
-            h('button.btn', { onclick: preview }, icon('play', 16), 'プレビュー'),
-            h('button.btn.primary', { onclick: save }, icon('check', 16), '保存'),
+            h('button.btn', { onclick: preview }, icon('play', 16), tr('プレビュー')),
+            h('button.btn.primary', { onclick: save }, icon('check', 16), tr('保存')),
           ),
         ),
         h('div.ss-editor',
           h('section.card.ss-pick-pane',
-            h('div.ss-pane-head', h('h3', '写真を選ぶ'),
+            h('div.ss-pane-head', h('h3', tr('写真を選ぶ')),
               h('label.ss-inline-check', h('input', {
                 type: 'checkbox', checked: S.includeVideo,
                 onchange: (e) => {
@@ -357,33 +356,33 @@ export default {
                   if (!S.includeVideo) state.mediaIds = state.mediaIds.filter((id) => map.get(id)?.type === 'image');
                   buildPicker(); fillDaySel(); refresh();
                 },
-              }), '動画も含める')),
+              }), tr('動画も含める'))),
             quick,
             pickerGrid,
           ),
           h('div.ss-side',
             h('section.card',
-              field('タイトル', titleInput),
+              field(tr('タイトル'), titleInput),
             ),
             h('section.card',
-              h('div.ss-pane-head', h('h3', '再生順'), orderCount, totalLen,
+              h('div.ss-pane-head', h('h3', tr('再生順')), orderCount, totalLen,
                 h('button.btn.small.ss-sort', {
                   onclick: () => setSelection([...selected()].sort(byTaken).map((m) => m.id)),
-                  title: '撮影日時の順に並べ替え',
-                }, '撮影順に並べる')),
-              h('p.hint.ss-order-hint', 'ドラッグ、または上下ボタンで並べ替えできます。'),
+                  title: tr('撮影日時の順に並べ替え'),
+                }, tr('撮影順に並べる'))),
+              h('p.hint.ss-order-hint', tr('ドラッグ、または上下ボタンで並べ替えできます。')),
               orderList,
             ),
             h('section.card.ss-settings',
-              h('h3', '設定'),
-              h('div.field', h('span.field-label', '1枚の表示秒数'), h('div.ss-range', durRange, durOut)),
-              h('div.field', h('span.field-label', 'トランジション'), seg),
+              h('h3', tr('設定')),
+              h('div.field', h('span.field-label', tr('1枚の表示秒数')), h('div.ss-range', durRange, durOut)),
+              h('div.field', h('span.field-label', tr('トランジション')), seg),
               h('div.ss-switches',
-                sw('caption', 'キャプション表示', 'アルバムで付けた説明文'),
-                sw('date', '日付表示', '撮影日と DAY 番号'),
-                sw('titleCard', 'タイトルカード', '最初に旅のタイトルと日程'),
-                sw('loop', 'ループ再生'),
-                sw('shuffle', 'シャッフル', '再生のたびに順番をランダムに'),
+                sw('caption', tr('キャプション表示'), tr('アルバムで付けた説明文')),
+                sw('date', tr('日付表示'), tr('撮影日と DAY 番号')),
+                sw('titleCard', tr('タイトルカード'), tr('最初に旅のタイトルと日程')),
+                sw('loop', tr('ループ再生')),
+                sw('shuffle', tr('シャッフル'), tr('再生のたびに順番をランダムに')),
               ),
               h('div.field', h('span.field-label', 'BGM'), bgmBox),
             ),
@@ -391,8 +390,8 @@ export default {
         ),
         h('div.ss-savebar',
           saveCount,
-          h('button.btn', { onclick: preview }, icon('play', 16), 'プレビュー'),
-          h('button.btn.primary', { onclick: save }, '保存'),
+          h('button.btn', { onclick: preview }, icon('play', 16), tr('プレビュー')),
+          h('button.btn.primary', { onclick: save }, tr('保存')),
         ),
       );
       refresh();
@@ -401,7 +400,7 @@ export default {
     await load();
     const target = ctx.sub && ctx.sub !== 'new' ? shows.find((x) => x.id === ctx.sub) : null;
     if (!ctx.sub || !media.length || (ctx.sub !== 'new' && !target)) {
-      if (ctx.sub && ctx.sub !== 'new' && media.length) toast('スライドショーが見つかりません');
+      if (ctx.sub && ctx.sub !== 'new' && media.length) toast(tr('スライドショーが見つかりません'));
       location.replace(worksHash);
       return () => {};
     }
@@ -432,7 +431,7 @@ function createPlayer({ trip, show, map, onClose }) {
   const s = { ...DEFAULTS, ...(show.settings || {}) };
   let list = (show.mediaIds || []).map((id) => map.get(id))
     .filter((m) => m && (m.type === 'image' || (m.type === 'video' && s.includeVideo !== false)));
-  if (!list.length) { toast('再生できる写真がありません'); return null; }
+  if (!list.length) { toast(tr('再生できる写真がありません')); return null; }
   if (s.shuffle) list = shuffleArr([...list]);
   const slides = list.map((m) => ({ kind: 'media', m }));
   if (s.titleCard) slides.unshift({ kind: 'title' });
@@ -476,32 +475,32 @@ function createPlayer({ trip, show, map, onClose }) {
   const stage = h('div.ss-stage');
   const hit = h('div.ss-hit');
   const counter = h('span.ss-counter');
-  const playBtn = btn('pause', '一時停止 (Space)', () => togglePlay(), '.ss-btn-main');
-  const fsBtn = btn('expand', '全画面', () => toggleFs());
+  const playBtn = btn('pause', tr('一時停止 (Space)'), () => togglePlay(), '.ss-btn-main');
+  const fsBtn = btn('expand', tr('全画面'), () => toggleFs());
   const bar = h('div.ss-progress-bar');
   const flash = h('div.ss-flash');
   const endcard = h('div.ss-endcard',
     h('div.ss-end-inner',
       h('p.ss-end-kicker', trip.title),
-      h('h2.ss-end-title', 'おわり'),
+      h('h2.ss-end-title', tr('おわり')),
       h('div.ss-end-actions',
-        h('button.ss-pill', { onclick: () => restart() }, icon('play', 16), 'もう一度'),
-        h('button.ss-pill.ghost', { onclick: () => close() }, icon('close', 16), '閉じる'),
+        h('button.ss-pill', { onclick: () => restart() }, icon('play', 16), tr('もう一度')),
+        h('button.ss-pill.ghost', { onclick: () => close() }, icon('close', 16), tr('閉じる')),
       ),
     ),
   );
-  const overlay = h('div.ss-player', { role: 'dialog', 'aria-label': `スライドショー: ${show.title || trip.title}`, tabindex: -1 },
+  const overlay = h('div.ss-player', { role: 'dialog', 'aria-label': tr('スライドショー: {title}', { title: show.title || trip.title }), tabindex: -1 },
     stage, hit,
     h('div.ss-top',
       h('div.ss-top-title', h('strong', show.title || trip.title), counter),
       fsBtn,
-      btn('close', '閉じる (Esc)', () => close()),
+      btn('close', tr('閉じる (Esc)'), () => close()),
     ),
     h('div.ss-bottom',
       h('div.ss-ctrls',
-        btn('back', '前へ (←)', () => prev()),
+        btn('back', tr('前へ (←)'), () => prev()),
         playBtn,
-        h('button.ss-btn', { type: 'button', 'aria-label': '次へ (→)', title: '次へ (→)', onclick: () => next(), onmousedown: (e) => e.preventDefault() },
+        h('button.ss-btn', { type: 'button', 'aria-label': tr('次へ (→)'), title: tr('次へ (→)'), onclick: () => next(), onmousedown: (e) => e.preventDefault() },
           h('span.ss-flip', icon('back', 20))),
       ),
     ),
@@ -755,7 +754,7 @@ function createPlayer({ trip, show, map, onClose }) {
   function setPlaying(on) {
     playing = on;
     playBtn.replaceChildren(icon(on ? 'pause' : 'play', 26));
-    playBtn.setAttribute('aria-label', on ? '一時停止 (Space)' : '再生 (Space)');
+    playBtn.setAttribute('aria-label', on ? tr('一時停止 (Space)') : tr('再生 (Space)'));
     playBtn.title = playBtn.getAttribute('aria-label');
     overlay.classList.toggle('paused', !on);
     const v = cur?.el?.tagName === 'VIDEO' ? cur.el : null;

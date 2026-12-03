@@ -13,6 +13,7 @@
 
 import { readExifDate } from './exif.js';
 import { toast } from './ui.js';
+import { t } from './i18n.js';
 
 /** 1 ファイルの上限（端末の容量を守るため）。動画は約 5 分の HD まで */
 export const MAX_VIDEO_BYTES = 500 * 1048576;
@@ -42,11 +43,11 @@ function open() {
       // 新しい版のアプリが別タブで開かれたら、こちらは接続を閉じて更新を通す（古いタブは再読み込みを促す）
       conn.onversionchange = () => {
         conn.close(); dbPromise = null;
-        toast('アプリが更新されました。画面を再読み込みしてください', 8000);
+        toast(t('アプリが更新されました。画面を再読み込みしてください'), 8000);
       };
       resolve(conn);
     };
-    req.onblocked = () => toast('アプリを更新しています。ほかのタブで開いている TravelMemory を閉じてください', 8000);
+    req.onblocked = () => toast(t('アプリを更新しています。ほかのタブで開いている TravelMemory を閉じてください'), 8000);
     req.onerror = () => reject(req.error);
   });
   return dbPromise;
@@ -148,8 +149,8 @@ export async function addMediaFiles(tripId, files, extra = {}) {
   const now = Date.now();
   if ((skipped.big || skipped.full) && now - lastSkipToast < 8000) return out;
   if (skipped.big || skipped.full) lastSkipToast = now;
-  if (skipped.big) toast(`${skipped.big}件は大きすぎるため追加しませんでした（動画は ${MAX_VIDEO_BYTES / 1048576} MB まで）`, 5000);
-  if (skipped.full) toast(`保存容量が足りないため ${skipped.full}件を追加できませんでした。バックアップして古い動画を整理してください`, 6000);
+  if (skipped.big) toast(t('{n}件は大きすぎるため追加しませんでした（動画は {max} MB まで）', { n: skipped.big, max: MAX_VIDEO_BYTES / 1048576 }), 5000);
+  if (skipped.full) toast(t('保存容量が足りないため {n}件を追加できませんでした。バックアップして古い動画を整理してください', { n: skipped.full }), 6000);
   return out;
 }
 
