@@ -9,6 +9,7 @@
 //   media    {id, tripId, type:'image'|'video', blob, thumb, name, mime, takenAt, caption, favorite, tags:[], duration, width, height, createdAt}
 //   vlogs    {id, tripId, title, clips:[...（kind:'text' のテキストカードあり）], bgm, bgmBuiltin, bgmSeconds, settings:{style}, auto, createdAt, updatedAt}
 //   shows    {id, tripId, title, mediaIds:[], settings:{}, createdAt}
+//   books    {id, tripId, title, theme:'film'|'magazine'|'pop', pages:[...], createdAt, updatedAt}（v3・旅アルバム。pages の形は js/views/book/plan.js）
 
 import { readExifDate } from './exif.js';
 import { toast } from './ui.js';
@@ -18,8 +19,8 @@ export const MAX_VIDEO_BYTES = 500 * 1048576;
 export const MAX_IMAGE_BYTES = 50 * 1048576;
 
 const DB_NAME = 'travelmemory';
-const DB_VERSION = 2; // v2: expenses を追加（既存データはそのまま。足りないストアだけ作る）
-export const STORES = ['trips', 'plans', 'packing', 'entries', 'media', 'vlogs', 'shows', 'expenses'];
+const DB_VERSION = 3; // v2: expenses / v3: books を追加（既存データはそのまま。足りないストアだけ作る）
+export const STORES = ['trips', 'plans', 'packing', 'entries', 'media', 'vlogs', 'shows', 'expenses', 'books'];
 
 let dbPromise = null;
 
@@ -36,7 +37,16 @@ function open() {
         }
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const conn = req.result;
+      // 新しい版のアプリが別タブで開かれたら、こちらは接続を閉じて更新を通す（古いタブは再読み込みを促す）
+      conn.onversionchange = () => {
+        conn.close(); dbPromise = null;
+        toast('アプリが更新されました。画面を再読み込みしてください', 8000);
+      };
+      resolve(conn);
+    };
+    req.onblocked = () => toast('アプリを更新しています。ほかのタブで開いている TravelMemory を閉じてください', 8000);
     req.onerror = () => reject(req.error);
   });
   return dbPromise;

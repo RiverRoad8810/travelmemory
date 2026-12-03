@@ -1,0 +1,613 @@
+// 旅アルバム: 写真から 1080×1350 のページを自動で組むフォトブック
+// ルート:
+//   #/trip/:id/book          → いちばん新しいアルバム（無ければ作成画面）
+//   #/trip/:id/book/new      → 作成画面（テーマを選ぶ）
+//   #/trip/:id/book/:bookId  → ビューア（めくる・テーマ切り替え・ページ編集・書き出し）
+// ページ構成は ./book/plan.js、描画は ./book/render.js、PDF は ./book/pdf.js。
+import { db, uid, mediaURL } from '../db.js';
+import { h, icon, modal, toast, confirmDialog, empty, field } from '../ui.js';
+import { shareFile, saveOrShare } from '../native.js';
+import { planBook, pageTypesFor, relayout, newPhotoPage, syncContents, PAGE_LABELS, isPhotoPage } from './book/plan.js';
+import { makePdf } from './book/pdf.js';
+import * as Render from './book/render.js';
+import { THEMES } from './book/themes.js';
+
+const R = { ...Render, THEMES };
+
+const THUMB_SCALE = 0.35;
+const CARD_SCALE = 0.3;
+const SAVE_DELAY = 600;
+/** そのページに載せられる写真の数 */
+const MAX_PHOTOS = { cover: 1, day: 1, journal: 1, summary: 2, back: 1, photo1: 1, photo2: 2, photo3: 3, photo4: 4 };
+/** 編集できる文字 */
+const TEXT_FIELDS = {
+  cover: ['title', 'subtitle'], contents: ['title'], day: ['title', 'subtitle'], journal: ['text'],
+  route: ['title'], summary: ['title'],
+};
+const TEXT_LABEL = { title: '見出し', subtitle: 'サブタイトル', text: '本文' };
+const TEXT_LABEL_BY_TYPE = { cover: { subtitle: '地名' }, day: { title: '見出し（地名など）' } };
+
+const safeName = (s) => String(s || '旅アルバム').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40);
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
+
+export default {
+  id: 'book',
+  title: '旅アルバム',
+  icon: 'album',
+
+  async render(root, ctx) {
+    const { trip, tripId } = ctx;
+    const base = `#/trip/${tripId}`;
+    let disposed = false;
+    const cleanups = [];
+    const modals = new Set();
+    const openModal = (opts) => {
+      const m = modal({ ...opts, onClose: () => { modals.delete(m); opts.onClose?.(); } });
+      modals.add(m);
+      return m;
+    };
+
+    root.replaceChildren(h('div.bk-loading', { 'aria-hidden': 'true' }, h('div.skeleton.bk-sk-head'), h('div.skeleton.bk-sk-page')));
+
+    const [media, plans, entries, expenses, books] = await Promise.all([
+      db.byTrip('media', tripId), db.byTrip('plans', tripId), db.byTrip('entries', tripId),
+      db.byTrip('expenses', tripId), db.byTrip('books', tripId),
+    ]);
+    if (disposed) return () => {};
+    const images = media.filter((m) => m.type === 'image').sort((a, b) => (a.takenAt || '').localeCompare(b.takenAt || ''));
+    const mediaById = new Map(media.map((m) => [m.id, m]));
+    books.sort((a, b) => (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || ''));
+    const plan = () => planBook({ trip, media, plans, entries, expenses });
+    const renderCtx = (theme, i, count, scale) => ({ theme, trip, mediaById, pageNumber: i + 1, pageCount: count, scale });
+
+    const sub = ctx.sub;
+    if (!sub && books.length) { location.replace(`${base}/book/${books[0].id}`); return () => {}; }
+    if (sub && sub !== 'new') {
+      const book = books.find((b) => b.id === sub);
+      if (!book) { toast('アルバムが見つかりませんでした'); location.replace(`${base}/works`); return () => {}; }
+      await viewer(book);
+    } else {
+      await createScreen();
+    }
+
+    return () => {
+      disposed = true;
+      for (const fn of cleanups.splice(0)) { try { fn(); } catch (e) { console.error(e); } }
+      for (const m of [...modals]) m.close();
+      try { R.clearImageCache?.(); } catch { /* なし */ }
+    };
+
+    // ================= 作成画面 =================
+    async function createScreen() {
+      const head = h('div.bk-head',
+        h('a.bk-back', { href: `${base}/works` }, icon('back', 18), '作品'),
+        h('h2.bk-title', '旅アルバムをつくる'));
+      if (!images.length) {
+        root.replaceChildren(head, empty('album', '写真がまだありません', '旅の写真を追加すると、おしゃれなアルバムを自動で作れます。',
+          h('a.btn.primary', { href: `${base}/album` }, icon('album'), 'アルバムに写真を追加しよう')));
+        return;
+      }
+      const pages = plan();
+      let theme = R.THEMES[0].id;
+      const cards = R.THEMES.map((t) => {
+        const canvas = h('canvas.bk-theme-canvas', { width: Math.round(1080 * CARD_SCALE), height: Math.round(1350 * CARD_SCALE), 'aria-hidden': 'true' });
+        const card = h('button.bk-theme-card', { type: 'button', 'aria-pressed': String(t.id === theme), onclick: () => select(t.id) },
+          h('span.bk-theme-thumb.skeleton', canvas),
+          h('span.bk-theme-text', h('strong', t.name), t.desc ? h('small.muted', t.desc) : null),
+          h('span.bk-theme-check', icon('check', 16)));
+        card.dataset.theme = t.id;
+        return { t, card, canvas };
+      });
+      function select(id) {
+        theme = id;
+        for (const c of cards) c.card.setAttribute('aria-pressed', String(c.t.id === id));
+      }
+      const nPages = pages.length;
+      const go = h('button.btn.primary.bk-make', { type: 'button', onclick: make }, icon('sparkle'), 'アルバムをつくる');
+      root.replaceChildren(
+        head,
+        h('p.bk-lead.muted', `写真${images.length}枚から、${nPages}ページのアルバムを自動で作ります。あとから写真やレイアウトを変えられます。`),
+        h('h3.bk-sub', 'デザインを選ぶ'),
+        h('div.bk-theme-cards', { role: 'group', 'aria-label': 'デザイン' }, cards.map((c) => c.card)),
+        h('div.bk-make-row', go),
+      );
+      async function make() {
+        go.disabled = true;
+        try {
+          const now = new Date().toISOString();
+          const book = { id: uid(), tripId, title: trip.title || '旅アルバム', theme, pages: plan(), createdAt: now, updatedAt: now };
+          await db.put('books', book);
+          location.replace(`${base}/book/${book.id}`);
+        } catch (e) {
+          console.error(e); toast('アルバムを作れませんでした'); go.disabled = false;
+        }
+      }
+      // 表紙の見本を順に描く
+      for (const c of cards) {
+        if (disposed) return;
+        try {
+          await R.prepareTheme(c.t.id);
+          const tmp = document.createElement('canvas');
+          await R.renderPage(tmp, pages[0], renderCtx(c.t.id, 0, nPages, CARD_SCALE));
+          if (disposed) return;
+          copyCanvas(tmp, c.canvas);
+          c.canvas.parentElement.classList.remove('skeleton');
+        } catch (e) { console.error(e); }
+      }
+    }
+
+    // ================= ビューア =================
+    async function viewer(book) {
+      if (!R.THEMES.some((t) => t.id === book.theme)) book.theme = R.THEMES[0].id;
+      let current = 0;
+      let gen = 0;            // テーマ変更・並べ替えで増やす（古い描画を捨てる）
+      let slides = [];        // { el, canvas, level: 0 なし / 1 縮小 / 2 原寸, near }
+      let busy = false;
+      let saveTimer = null;
+
+      // ---- 保存 ----
+      const saveNow = () => {
+        clearTimeout(saveTimer); saveTimer = null;
+        book.updatedAt = new Date().toISOString();
+        return db.put('books', book).catch((e) => { console.error(e); toast('保存できませんでした'); });
+      };
+      const scheduleSave = () => { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, SAVE_DELAY); };
+      cleanups.push(() => { if (saveTimer) saveNow(); });
+
+      // ---- 画面 ----
+      const titleEl = h('h2.bk-title', book.title);
+      const themeChips = h('div.bk-chips', { role: 'radiogroup', 'aria-label': 'デザイン' }, R.THEMES.map((t) =>
+        h('button.bk-chip', { type: 'button', role: 'radio', 'aria-checked': String(t.id === book.theme), dataset: { theme: t.id }, onclick: () => setTheme(t.id) }, t.name)));
+      const strip = h('div.bk-strip', { tabindex: '0', 'aria-label': 'アルバムのページ', 'aria-roledescription': 'カルーセル' });
+      const count = h('span.bk-count', { 'aria-live': 'polite' });
+      const prevBtn = h('button.icon-btn.bk-nav-btn', { type: 'button', 'aria-label': '前のページ', onclick: () => goTo(current - 1) }, icon('back', 22));
+      const nextBtn = h('button.icon-btn.bk-nav-btn', { type: 'button', 'aria-label': '次のページ', onclick: () => goTo(current + 1) }, icon('forward', 22));
+      root.replaceChildren(
+        h('div.bk-head',
+          h('a.bk-back', { href: `${base}/works` }, icon('back', 18), '作品'),
+          titleEl,
+          h('button.icon-btn.bk-more', { type: 'button', 'aria-label': 'アルバムのメニュー', title: 'メニュー', onclick: bookMenu }, icon('more', 22))),
+        themeChips,
+        h('div.bk-stage', strip,
+          h('div.bk-nav', prevBtn, count, nextBtn)),
+        h('div.bk-actions',
+          h('button.btn', { type: 'button', onclick: () => openEditor(current) }, icon('edit'), 'このページを編集'),
+          h('button.btn.primary', { type: 'button', onclick: sendCurrent }, icon('share'), '画像で送る')),
+        h('div.bk-actions.bk-actions-sub',
+          h('button.btn.small', { type: 'button', onclick: saveAll }, icon('download', 16), 'すべての画像を保存'),
+          h('button.btn.small', { type: 'button', onclick: savePdf }, icon('download', 16), 'PDF で保存')),
+      );
+
+      // ---- スライド ----
+      const io = new IntersectionObserver((list) => {
+        for (const e of list) { const s = slides.find((x) => x.el === e.target); if (s) s.near = e.isIntersecting; }
+        pump();
+      }, { root: strip, rootMargin: '0px 120% 0px 120%' });
+      cleanups.push(() => io.disconnect());
+
+      function buildStrip() {
+        gen++;
+        io.disconnect();
+        slides = book.pages.map((p, i) => {
+          const canvas = h('canvas.bk-canvas', { width: 108, height: 135, 'aria-hidden': 'true' });
+          const el = h('div.bk-slide', { role: 'group', 'aria-label': `${i + 1} / ${book.pages.length}ページ: ${PAGE_LABELS[p.type] || ''}` }, h('div.bk-paper.skeleton', canvas));
+          io.observe(el);
+          return { el, canvas, level: 0, near: Math.abs(i - current) <= 1 };
+        });
+        strip.replaceChildren(...slides.map((s) => s.el));
+        current = Math.min(current, slides.length - 1);
+        strip.scrollLeft = current * strip.clientWidth;
+        updateCount();
+        pump();
+      }
+      function invalidate(i) { if (slides[i]) slides[i].level = 0; }
+      function invalidateAll() { gen++; slides.forEach((s) => { s.level = 0; }); }
+
+      function updateCount() {
+        count.textContent = `${current + 1} / ${book.pages.length}`;
+        prevBtn.disabled = current <= 0;
+        nextBtn.disabled = current >= book.pages.length - 1;
+      }
+      function goTo(i, smooth = true) {
+        i = Math.max(0, Math.min(book.pages.length - 1, i));
+        strip.scrollTo({ left: i * strip.clientWidth, behavior: smooth ? 'smooth' : 'auto' });
+        current = i; updateCount(); pump();
+      }
+      let raf = 0;
+      strip.addEventListener('scroll', () => {
+        cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(() => {
+          const w = strip.clientWidth || 1;
+          const i = Math.max(0, Math.min(book.pages.length - 1, Math.round(strip.scrollLeft / w)));
+          if (i !== current) { current = i; updateCount(); pump(); }
+        });
+      }, { passive: true });
+      const onKey = (e) => {
+        if (document.querySelector('.overlay') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) return;
+        if (e.key === 'ArrowRight') { e.preventDefault(); goTo(current + 1); }
+        else if (e.key === 'ArrowLeft') { e.preventDefault(); goTo(current - 1); }
+      };
+      document.addEventListener('keydown', onKey);
+      cleanups.push(() => document.removeEventListener('keydown', onKey));
+      let resizeTimer = 0;
+      const onResize = () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { strip.scrollLeft = current * strip.clientWidth; if (slides[current]) slides[current].level = Math.min(slides[current].level, 1); pump(); }, 200); };
+      window.addEventListener('resize', onResize);
+      cleanups.push(() => window.removeEventListener('resize', onResize));
+
+      // 描画の順番: 今のページを原寸 → 前後 → 見えそうなページを縮小で
+      function nextJob() {
+        const s = slides[current];
+        if (s && s.level < 2) return { i: current, level: 2 };
+        const order = slides.map((_, i) => i).sort((a, b) => Math.abs(a - current) - Math.abs(b - current));
+        for (const i of order) {
+          const x = slides[i];
+          if (x.level < 1 && (x.near || Math.abs(i - current) <= 1)) return { i, level: 1 };
+        }
+        return null;
+      }
+      async function pump() {
+        if (busy || disposed) return;
+        busy = true;
+        try {
+          await R.prepareTheme(book.theme);
+          for (let job = nextJob(); job && !disposed; job = nextJob()) {
+            const myGen = gen, s = slides[job.i], page = book.pages[job.i];
+            const full = Math.min(1, Math.max(THUMB_SCALE, (s.el.clientWidth || 360) * (window.devicePixelRatio || 1) / 1080));
+            const scale = job.level === 2 ? full : THUMB_SCALE;
+            s.level = job.level; // 描画中に同じページを重ねて頼まない
+            try {
+              const tmp = document.createElement('canvas');
+              await R.renderPage(tmp, page, renderCtx(book.theme, job.i, book.pages.length, scale));
+              if (disposed) return;
+              if (myGen !== gen || slides[job.i] !== s) continue; // テーマ変更などで古くなった
+              copyCanvas(tmp, s.canvas);
+              s.canvas.parentElement.classList.remove('skeleton');
+            } catch (e) { console.error(e); }
+            await nextFrame();
+          }
+        } finally { busy = false; }
+        if (!disposed && nextJob()) pump();
+      }
+
+      async function setTheme(id) {
+        if (id === book.theme) return;
+        book.theme = id;
+        for (const c of themeChips.children) c.setAttribute('aria-checked', String(c.dataset.theme === id));
+        scheduleSave();
+        invalidateAll();
+        pump();
+      }
+
+      // ---- メニュー（名前・作り直す・削除） ----
+      function bookMenu() {
+        const item = (ic, label, sub2, fn, cls = '') => h('button.menu-item' + cls, { type: 'button', onclick: () => { m.close(); fn(); } },
+          icon(ic, 20), h('span', label, sub2 ? h('small.muted', sub2) : null));
+        const m = openModal({
+          title: book.title,
+          content: h('div.menu-list',
+            item('edit', '名前を変える', null, rename),
+            item('sparkle', '作り直す', '今の写真からページを組み直します', regenerate),
+            item('trash', 'アルバムを削除', '写真は残ります', removeBook, '.bk-danger')),
+        });
+      }
+      function rename() {
+        const inp = h('input', { type: 'text', value: book.title, maxLength: 60 });
+        openModal({
+          title: '名前を変える', content: field('アルバムの名前', inp),
+          actions: [{ label: 'キャンセル' }, {
+            label: '変更する', primary: true, onClick: () => {
+              book.title = inp.value.trim() || trip.title || '旅アルバム';
+              titleEl.textContent = book.title; saveNow();
+            },
+          }],
+        });
+      }
+      async function regenerate() {
+        if (!(await confirmDialog('アルバムを作り直しますか？ 手で変えたページの内容は元に戻ります。', { okLabel: '作り直す' }))) return;
+        book.pages = plan(); current = 0;
+        await saveNow(); buildStrip(); toast('作り直しました');
+      }
+      async function removeBook() {
+        if (!(await confirmDialog(`アルバム「${book.title}」を削除しますか？（写真は残ります）`))) return;
+        clearTimeout(saveTimer); saveTimer = null;
+        await db.delete('books', book.id);
+        toast('削除しました');
+        location.replace(`${base}/works`);
+      }
+
+      // ---- 書き出し ----
+      const fileBase = () => safeName(book.title);
+      async function pageBlob(i, opts) {
+        await R.prepareTheme(book.theme);
+        return R.renderPageBlob(book.pages[i], renderCtx(book.theme, i, book.pages.length, 1), opts);
+      }
+      async function sendCurrent() {
+        try {
+          const blob = await pageBlob(current, { type: 'image/jpeg', quality: 0.92, scale: 1 });
+          const r = await shareFile(blob, `${fileBase()}-${String(current + 1).padStart(2, '0')}.jpg`, { title: book.title });
+          if (r === 'saved') toast('画像を保存しました');
+        } catch (e) { console.error(e); toast('画像を作れませんでした'); }
+      }
+      /** 進み具合の表示。戻り値の cancelled() で中止を確認 */
+      function progress(title) {
+        let stop = false;
+        const bar = h('div.bk-progress-bar');
+        const label = h('p.bk-progress-label', '準備しています…');
+        const m = openModal({
+          title, content: h('div.bk-progress', h('div.bk-progress-track', bar), label),
+          actions: [{ label: '中止', onClick: () => { stop = true; } }],
+          onClose: () => { stop = true; },
+        });
+        return {
+          set(done, total, text) { bar.style.width = `${Math.round((done / total) * 100)}%`; label.textContent = text || `${done} / ${total}`; },
+          cancelled: () => stop || disposed,
+          close: () => { stop = true; m.close(); },
+        };
+      }
+      async function saveAll() {
+        const n = book.pages.length;
+        const pr = progress('すべての画像を保存');
+        try {
+          for (let i = 0; i < n; i++) {
+            if (pr.cancelled()) { toast('中止しました'); return; }
+            pr.set(i, n, `${i + 1} / ${n} ページ目を保存しています`);
+            const blob = await pageBlob(i, { type: 'image/jpeg', quality: 0.92, scale: 1 });
+            if (pr.cancelled()) { toast('中止しました'); return; }
+            await saveOrShare(blob, `${fileBase()}-${String(i + 1).padStart(2, '0')}.jpg`, { title: book.title });
+          }
+          pr.set(n, n); pr.close(); toast(`${n}枚の画像を保存しました`);
+        } catch (e) { console.error(e); pr.close(); toast('保存できませんでした'); }
+      }
+      async function savePdf() {
+        const n = book.pages.length;
+        const pr = progress('PDF で保存');
+        try {
+          const blobs = [];
+          for (let i = 0; i < n; i++) {
+            if (pr.cancelled()) { toast('中止しました'); return; }
+            pr.set(i, n + 1, `${i + 1} / ${n} ページ目を作っています`);
+            blobs.push(await pageBlob(i, { type: 'image/jpeg', quality: 0.88, scale: 1 }));
+          }
+          if (pr.cancelled()) { toast('中止しました'); return; }
+          pr.set(n, n + 1, 'PDF にまとめています');
+          const pdf = await makePdf(blobs, { widthPt: 576, heightPt: 720, title: book.title });
+          if (pr.cancelled()) { toast('中止しました'); return; }
+          pr.close();
+          await saveOrShare(pdf, `${fileBase()}.pdf`, { title: book.title });
+          toast('PDF を保存しました');
+        } catch (e) { console.error(e); pr.close(); toast('PDF を作れませんでした'); }
+      }
+
+      // ---- ページ編集 ----
+      function changed(i, { structure = false } = {}) {
+        if (structure) { syncContents(book.pages); scheduleSave(); buildStrip(); return; }
+        // 目次は日の扉のタイトルを使うので、扉を変えたら目次も描き直す
+        if (book.pages[i]?.type === 'day') { syncContents(book.pages); invalidate(book.pages.findIndex((p) => p.type === 'contents')); }
+        invalidate(i); scheduleSave(); pump();
+      }
+
+      function candidatesNear(page, exclude = []) {
+        const ex = new Set([...(page.mediaIds || []), ...exclude]);
+        const ref = (page.mediaIds || []).map((id) => mediaById.get(id)?.takenAt).find(Boolean)
+          || (page.day ? page.day + 'T12:00:00' : '');
+        const t = Date.parse(ref) || 0;
+        return images.filter((m) => !ex.has(m.id))
+          .sort((a, b) => Math.abs((Date.parse(a.takenAt) || 0) - t) - Math.abs((Date.parse(b.takenAt) || 0) - t))
+          .map((m) => m.id);
+      }
+
+      function openEditor(i) {
+        const page = book.pages[i];
+        if (!page) return;
+        const preview = h('canvas.bk-ed-canvas', { width: 216, height: 270, 'aria-hidden': 'true' });
+        let previewTimer = 0, previewGen = 0;
+        async function drawPreview() {
+          const g = ++previewGen;
+          try {
+            await R.prepareTheme(book.theme);
+            const tmp = document.createElement('canvas');
+            await R.renderPage(tmp, book.pages[i], renderCtx(book.theme, i, book.pages.length, 0.4));
+            if (g === previewGen) copyCanvas(tmp, preview);
+          } catch (e) { console.error(e); }
+        }
+        const refresh = () => { clearTimeout(previewTimer); previewTimer = setTimeout(drawPreview, 250); changed(i); };
+        const body = h('div.bk-ed');
+        let m = null;
+
+        function reopen(j) { m?.close(); openEditor(j); }
+        function draw() {
+          const p = book.pages[i];
+          const sections = [];
+          // レイアウト
+          const layouts = pageTypesFor(p);
+          if (layouts.length) {
+            sections.push(h('section.bk-ed-sec', h('h4', 'レイアウト'),
+              h('div.bk-ed-chips', layouts.map((l) => h('button.bk-chip', {
+                type: 'button', 'aria-pressed': String(l.current),
+                onclick: () => {
+                  if (l.current) return;
+                  const fill = l.needs ? candidatesNear(p).slice(0, l.needs) : [];
+                  if (l.needs && fill.length < l.needs) { toast('写真が足りません'); return; }
+                  book.pages[i] = relayout(p, l.type, l.variant, { fill });
+                  refresh(); draw();
+                },
+              }, l.label, l.needs ? h('small', `+${l.needs}枚`) : null)))));
+          }
+          // 写真
+          const max = MAX_PHOTOS[p.type] || 0;
+          if (max) {
+            const tiles = (p.mediaIds || []).map((id, k) => photoTile(p, id, k));
+            sections.push(h('section.bk-ed-sec', h('h4', '写真'),
+              tiles.length ? h('p.hint', '写真の見せたい場所をタップ（ドラッグ）すると、切り抜く位置が変わります。') : null,
+              h('div.bk-ed-photos', tiles),
+              (p.mediaIds || []).length < max && !isPhotoPage(p)
+                ? h('button.btn.small', { type: 'button', onclick: async () => {
+                  const id = await pickPhoto(p);
+                  if (!id) return;
+                  p.mediaIds = [...(p.mediaIds || []), id];
+                  const md = mediaById.get(id); if (md?.caption?.trim()) p.captions = { ...(p.captions || {}), [id]: md.caption.trim() };
+                  refresh(); draw();
+                } }, icon('plus', 16), '写真を追加')
+                : null));
+          }
+          // 文字
+          const fields = TEXT_FIELDS[p.type] || [];
+          if (fields.length) {
+            sections.push(h('section.bk-ed-sec', h('h4', '文字'), fields.map((k) => {
+              const ctl = k === 'text'
+                ? h('textarea', { rows: 4, value: p[k] || '', maxLength: 400 })
+                : h('input', { type: 'text', value: p[k] || '', maxLength: 60 });
+              ctl.addEventListener('input', () => { p[k] = ctl.value; refresh(); });
+              return field(TEXT_LABEL_BY_TYPE[p.type]?.[k] || TEXT_LABEL[k], ctl, k === 'title' && !p[k] ? '空欄ならデザインの標準の見出しになります' : null);
+            })));
+          }
+          // ページの操作
+          const fixed = p.type === 'cover' || p.type === 'back';
+          const canUp = !fixed && i > 1, canDown = !fixed && i < book.pages.length - 2;
+          sections.push(h('section.bk-ed-sec', h('h4', 'ページ'),
+            h('div.bk-ed-ops',
+              h('button.btn.small', { type: 'button', disabled: !canUp, onclick: () => move(-1) }, icon('back', 16), '前へ'),
+              h('button.btn.small', { type: 'button', disabled: !canDown, onclick: () => move(1) }, '後ろへ', icon('forward', 16)),
+              h('button.btn.small', { type: 'button', disabled: p.type === 'back', onclick: addAfter }, icon('plus', 16), 'このあとに写真ページを追加'),
+              h('button.btn.small.danger', { type: 'button', disabled: fixed, onclick: removePage }, icon('trash', 16), 'このページを削除'))));
+          body.replaceChildren(
+            h('div.bk-ed-top', h('div.bk-ed-preview', preview),
+              h('div.bk-ed-info', h('strong', PAGE_LABELS[p.type] || ''), h('small.muted', `${i + 1} / ${book.pages.length} ページ`))),
+            ...sections);
+        }
+
+        function photoTile(p, id, k) {
+          const md = mediaById.get(id);
+          const [fx, fy] = p.focus?.[id] || [0.5, 0.5];
+          const r = md?.width && md?.height ? md.width / md.height : 4 / 3;
+          const dot = h('span.bk-focus-dot', { style: { left: `${fx * 100}%`, top: `${fy * 100}%` } });
+          const img = h('img', { src: md ? mediaURL(md, 'thumb') : '', alt: md?.caption || '', draggable: false });
+          const box = h('div.bk-focus', { style: { aspectRatio: String(r), maxWidth: `${Math.round(180 * r)}px` }, role: 'slider', tabindex: '0',
+            'aria-label': '切り抜く位置', 'aria-valuetext': `横 ${Math.round(fx * 100)}%・縦 ${Math.round(fy * 100)}%` }, img, dot);
+          const setFocus = (e) => {
+            const rect = box.getBoundingClientRect();
+            const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+            const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+            p.focus = { ...(p.focus || {}), [id]: [Math.round(x * 100) / 100, Math.round(y * 100) / 100] };
+            dot.style.left = `${x * 100}%`; dot.style.top = `${y * 100}%`;
+            box.setAttribute('aria-valuetext', `横 ${Math.round(x * 100)}%・縦 ${Math.round(y * 100)}%`);
+          };
+          box.addEventListener('pointerdown', (e) => { box.setPointerCapture(e.pointerId); setFocus(e); });
+          box.addEventListener('pointermove', (e) => { if (box.hasPointerCapture(e.pointerId)) setFocus(e); });
+          box.addEventListener('pointerup', () => refresh());
+          box.addEventListener('keydown', (e) => {
+            const d = { ArrowLeft: [-0.05, 0], ArrowRight: [0.05, 0], ArrowUp: [0, -0.05], ArrowDown: [0, 0.05] }[e.key];
+            if (!d) return;
+            e.preventDefault(); e.stopPropagation();
+            const [ox, oy] = p.focus?.[id] || [0.5, 0.5];
+            const x = Math.max(0, Math.min(1, ox + d[0])), y = Math.max(0, Math.min(1, oy + d[1]));
+            p.focus = { ...(p.focus || {}), [id]: [Math.round(x * 100) / 100, Math.round(y * 100) / 100] };
+            dot.style.left = `${x * 100}%`; dot.style.top = `${y * 100}%`;
+            refresh();
+          });
+          const cap = h('input', { type: 'text', value: p.captions?.[id] || '', maxLength: 40, placeholder: 'ひとこと（なくても大丈夫）' });
+          cap.addEventListener('input', () => {
+            const caps = { ...(p.captions || {}) };
+            if (cap.value.trim()) caps[id] = cap.value; else delete caps[id];
+            p.captions = caps; refresh();
+          });
+          const canRemove = !isPhotoPage(p);
+          return h('div.bk-ed-photo',
+            box,
+            h('div.bk-ed-photo-side',
+              field(`写真 ${k + 1} のひとこと`, cap),
+              h('div.bk-ed-photo-ops',
+                h('button.btn.small', { type: 'button', onclick: async () => {
+                  const nid = await pickPhoto(p, id);
+                  if (!nid || nid === id) return;
+                  const ids = p.mediaIds.slice();
+                  const j = ids.indexOf(nid);
+                  if (j >= 0) ids[j] = id; // 同じページ内なら入れ替え
+                  ids[k] = nid;
+                  p.mediaIds = ids;
+                  const caps = { ...(p.captions || {}) };
+                  if (j < 0) { delete caps[id]; const md2 = mediaById.get(nid); if (md2?.caption?.trim()) caps[nid] = md2.caption.trim(); }
+                  p.captions = caps;
+                  if (p.focus) { const f = { ...p.focus }; if (j < 0) delete f[id]; p.focus = f; }
+                  refresh(); draw();
+                } }, icon('album', 16), '入れ替え'),
+                canRemove ? h('button.btn.small', { type: 'button', onclick: () => {
+                  p.mediaIds = p.mediaIds.filter((x) => x !== id);
+                  refresh(); draw();
+                } }, icon('close', 16), '外す') : null)));
+        }
+
+        function move(d) {
+          const j = i + d;
+          if (j < 1 || j > book.pages.length - 2) return;
+          [book.pages[i], book.pages[j]] = [book.pages[j], book.pages[i]];
+          current = j;
+          changed(j, { structure: true });
+          reopen(j);
+        }
+        async function addAfter() {
+          const p = book.pages[i];
+          const id = await pickPhoto({ mediaIds: [], day: p.day }, null, '追加する写真を選ぶ');
+          if (!id) return;
+          const np = newPhotoPage([mediaById.get(id)], { day: p.day, dayIndex: p.dayIndex });
+          const at = Math.min(i + 1, book.pages.length - 1); // 裏表紙より前
+          book.pages.splice(at, 0, np);
+          current = at;
+          changed(at, { structure: true });
+          reopen(at);
+          toast('ページを追加しました');
+        }
+        async function removePage() {
+          if (!(await confirmDialog('このページを削除しますか？（写真は残ります）'))) return;
+          book.pages.splice(i, 1);
+          current = Math.min(i, book.pages.length - 1);
+          m?.close();
+          changed(current, { structure: true });
+          toast('ページを削除しました');
+        }
+
+        draw();
+        m = openModal({
+          title: 'ページを編集', content: body, wide: true,
+          actions: [{ label: '完了', primary: true }],
+          onClose: () => { clearTimeout(previewTimer); previewGen++; },
+        });
+        m.el.classList.add('bk-ed-modal');
+        // modal() は最初の入力欄にフォーカスする → スマホでキーボードが開かないよう外し、先頭を見せる
+        setTimeout(() => {
+          if (m.el.contains(document.activeElement)) document.activeElement.blur();
+          const mb = m.el.querySelector('.modal-body'); if (mb) mb.scrollTop = 0;
+        }, 60);
+        drawPreview();
+      }
+
+      /** 旅の写真から 1 枚選ぶ（Promise<id | null>） */
+      function pickPhoto(page, replacing = null, title = '写真を選ぶ') {
+        return new Promise((resolve) => {
+          let picked = null;
+          const grid = h('div.bk-pick', images.map((md) => {
+            const on = (page.mediaIds || []).includes(md.id);
+            return h('button.bk-pick-item', {
+              type: 'button', 'aria-pressed': String(md.id === replacing), 'aria-label': md.caption || md.name || '写真',
+              onclick: () => { picked = md.id; pm.close(); },
+            }, h('img', { src: mediaURL(md, 'thumb'), alt: '', loading: 'lazy' }), on ? h('span.bk-pick-on', icon('check', 14)) : null);
+          }));
+          const pm = openModal({ title, content: grid, wide: true, onClose: () => resolve(picked) });
+          // その日の写真が見えるようにスクロール
+          const first = candidatesNear(page)[0];
+          const idx = images.findIndex((x) => x.id === (replacing || first));
+          if (idx > 3) setTimeout(() => grid.children[idx]?.scrollIntoView({ block: 'center' }), 50);
+        });
+      }
+
+      buildStrip();
+    }
+  },
+};
+
+/** 一時キャンバスの絵を表示用キャンバスへ写す（描き途中を見せない） */
+function copyCanvas(from, to) {
+  if (!from.width || !from.height) return;
+  to.width = from.width; to.height = from.height;
+  to.getContext('2d').drawImage(from, 0, 0);
+}

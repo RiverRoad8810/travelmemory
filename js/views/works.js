@@ -1,12 +1,14 @@
-// 作品タブ: ムービー・スライドショーの入口（作り方を選ぶ）と、作った作品の一覧
+// 作品タブ: 旅アルバム・スライドショー・ムービーの入口（作り方を選ぶ）と、作った作品の一覧
 // ルート: #/trip/:id/works
-//   おまかせムービー → vlog/auto / スライドショー → slideshow/new / 自分で編集 → vlog/new
-//   作品をタップ: スライドショーはその場で全画面再生、ムービーは vlog/:id（エディタ）
+//   旅アルバム（主役）→ book（いちばん新しいアルバム、無ければ作成）/ スライドショー → slideshow/new / 自分で編集 → vlog/new
+//   おまかせムービー（vlog/auto）は入口から外したが、ルートは残っている
+//   作品をタップ: アルバムは book/:id（ビューア）、スライドショーはその場で全画面再生、ムービーは vlog/:id（エディタ）
 import { db, mediaURL, onChange } from '../db.js';
 import { h, icon, modal, toast, confirmDialog, empty, fmtDate } from '../ui.js';
 import { playShow } from './slideshow.js';
 
 const KIND = {
+  book: { label: '旅アルバム', chip: 'sun', icon: 'album' },
   show: { label: 'スライドショー', chip: 'sky', icon: 'slideshow' },
   vlog: { label: 'ムービー', chip: 'accent', icon: 'movie' },
 };
@@ -30,10 +32,16 @@ export default {
       h('div.skeleton.wk-sk-item'), h('div.skeleton.wk-sk-item')));
 
     async function load() {
-      const [m, shows, vlogs] = await Promise.all([db.byTrip('media', tripId), db.byTrip('shows', tripId), db.byTrip('vlogs', tripId)]);
+      const [m, shows, vlogs, books] = await Promise.all([db.byTrip('media', tripId), db.byTrip('shows', tripId), db.byTrip('vlogs', tripId), db.byTrip('books', tripId)]);
       media = m;
       const map = new Map(m.map((x) => [x.id, x]));
       works = [
+        ...books.map((b) => ({
+          kind: 'book', id: b.id, raw: b, title: b.title || '旅アルバム',
+          date: b.updatedAt || b.createdAt || '',
+          count: (b.pages || []).length, countUnit: 'ページ',
+          cover: [b.pages?.find((p) => p.type === 'cover'), ...(b.pages || [])].flatMap((p) => p?.mediaIds || []).map((id) => map.get(id)).find(Boolean),
+        })),
         ...shows.map((s) => ({
           kind: 'show', id: s.id, raw: s, title: s.title || '無題のスライドショー',
           date: s.updatedAt || s.createdAt || '',
@@ -56,13 +64,14 @@ export default {
     }
     function open(w) {
       if (w.kind === 'show') play(w);
+      else if (w.kind === 'book') ctx.navigate(`${base}/book/${w.id}`);
       else ctx.navigate(`${base}/vlog/${w.id}`);
     }
     async function remove(w) {
-      const what = w.kind === 'show' ? 'スライドショー' : 'ムービー';
+      const what = KIND[w.kind].label;
       if (!(await confirmDialog(`${what}「${w.title}」を削除しますか？（写真・動画は残ります）`))) return;
       try {
-        await db.delete(w.kind === 'show' ? 'shows' : 'vlogs', w.id);
+        await db.delete({ show: 'shows', vlog: 'vlogs', book: 'books' }[w.kind], w.id);
         toast('削除しました');
       } catch (e) {
         console.error(e); toast('削除できませんでした');
@@ -77,7 +86,9 @@ export default {
           item('play', '再生', '全画面で上映します', () => play(w)),
           item('edit', '編集', '写真・順番・BGM を変更', () => ctx.navigate(`${base}/slideshow/${w.id}`)),
         ]
-        : [item('edit', '開いて編集', '再生・編集・書き出し', () => ctx.navigate(`${base}/vlog/${w.id}`))];
+        : w.kind === 'book'
+          ? [item('album', '開く', 'めくる・編集・画像や PDF で保存', () => open(w))]
+          : [item('edit', '開いて編集', '再生・編集・書き出し', () => ctx.navigate(`${base}/vlog/${w.id}`))];
       items.push(item('trash', '削除', null, () => remove(w), '.wk-menu-danger'));
       const m = modal({ title: w.title, content: h('div.menu-list', items) });
     }
@@ -99,9 +110,9 @@ export default {
       const date = w.date ? fmtDate(w.date) : '';
       return h('li.wk-item',
         h('button.wk-item-main', { type: 'button', onclick: () => open(w), 'aria-label': `${k.label}「${w.title}」を${w.kind === 'show' ? '再生' : '開く'}` },
-          h('span.wk-thumb',
+          h('span.wk-thumb' + (w.kind === 'book' ? '.wk-thumb-book' : ''),
             w.cover ? h('img', { src: mediaURL(w.cover, 'thumb'), alt: '', loading: 'lazy' }) : icon(k.icon, 22),
-            h('span.wk-thumb-badge', icon(w.kind === 'show' ? 'play' : 'edit', 12))),
+            h('span.wk-thumb-badge', icon(w.kind === 'show' ? 'play' : w.kind === 'book' ? 'album' : 'edit', 12))),
           h('span.wk-item-text',
             h('span.wk-item-kind',
               h('span.chip.' + k.chip, icon(k.icon, 12), k.label),
@@ -115,7 +126,7 @@ export default {
 
     function draw() {
       if (!media.length) {
-        root.replaceChildren(empty('album', '写真がまだありません', '旅の写真や動画を追加すると、ムービーやスライドショーを作れます。',
+        root.replaceChildren(empty('album', '写真がまだありません', '旅の写真を追加すると、アルバムやスライドショーを作れます。',
           h('a.btn.primary', { href: `${base}/album` }, icon('album'), 'アルバムに写真を追加しよう')));
         return;
       }
@@ -127,9 +138,9 @@ export default {
             h('h2', 'つくる'),
             h('small.muted', [`写真${nImg}枚`, nVid ? `動画${nVid}本` : null].filter(Boolean).join('・') + 'から')),
           h('div.wk-choices',
-            choice(`${base}/vlog/auto`, 'sparkle', 'おまかせムービー', '写真から BGM 付きムービーを自動で作ります', true),
+            choice(`${base}/book`, 'album', '旅アルバム', '写真から、おしゃれなアルバムを自動で作ります', true),
             choice(`${base}/slideshow/new`, 'slideshow', 'スライドショー', '写真を選んで、切り替え効果と BGM で上映'),
-            choice(`${base}/vlog/new`, 'vlog', '自分で編集', '写真と動画を並べて、字幕や BGM を付ける'),
+            choice(`${base}/vlog/new`, 'vlog', '自分で編集（動画）', '写真と動画を並べて、字幕や BGM を付ける'),
           ),
         ),
         h('section.wk-list',
@@ -157,7 +168,7 @@ export default {
     await refresh();
 
     const off = onChange((store) => {
-      if (disposed || !['media', 'shows', 'vlogs'].includes(store)) return;
+      if (disposed || !['media', 'shows', 'vlogs', 'books'].includes(store)) return;
       refresh();
     });
 

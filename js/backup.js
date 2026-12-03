@@ -9,7 +9,7 @@ const MAGIC = 'TMB1';
 // 保存対象のストアは db.js の STORES を使う（ストアを増やしてもバックアップ漏れが起きない）
 
 // 写真なしで「旅を渡す」ときに省くストア（写真・動画と、それを素材にする作品）
-const MEDIA_STORES = ['media', 'vlogs', 'shows'];
+const MEDIA_STORES = ['media', 'vlogs', 'shows', 'books'];
 
 /**
  * 指定した旅（省略時はすべて）を 1 つの Blob にまとめる。

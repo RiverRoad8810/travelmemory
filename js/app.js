@@ -12,6 +12,7 @@ import money, { totalJPY } from './views/money.js';
 import journal from './views/journal.js';
 import album from './views/album.js';
 import works from './views/works.js';
+import book from './views/book.js';
 import slideshow from './views/slideshow.js';
 import vlog from './views/vlog.js';
 
@@ -24,14 +25,14 @@ import vlog from './views/vlog.js';
  * ctx = { trip, tripId, sub, navigate(hash), refreshTrip() }
  *   sub: URL の 4 番目のセグメント (#/trip/:id/:tab/:sub)。ビュー内サブ画面に利用可
  */
-const VIEWS = [planner, money, journal, album, works, slideshow, vlog];
+const VIEWS = [planner, money, journal, album, works, book, slideshow, vlog];
 /** 下のメニュー（5つ）。作品はスライドショー・Vlog の画面でも選択状態にする */
 const NAV = [
   { id: 'plan', title: '計画', icon: 'plan' },
   { id: 'money', title: 'お金', icon: 'wallet' },
   { id: 'journal', title: '記録', icon: 'journal' },
   { id: 'album', title: 'アルバム', icon: 'album' },
-  { id: 'works', title: '作品', icon: 'works', also: ['slideshow', 'vlog'] },
+  { id: 'works', title: '作品', icon: 'works', also: ['book', 'slideshow', 'vlog'] },
 ];
 
 const app = document.getElementById('app');
@@ -125,18 +126,18 @@ async function heroFor(trips, phase, daysUntil) {
   return h('div', card, safety, hero);
 }
 
-/** 旅が終わって30日以内、まだ思い出ムービー（auto）を作っていなければ「おかえり」カードを出す */
+/** 旅が終わって30日以内、まだ旅アルバムを作っていなければ「おかえり」カードを出す */
 async function welcomeBackCard(trips, phase, daysUntil) {
   const recent = trips
     .filter((t) => phase(t) === 'past' && -daysUntil(t.endDate || t.startDate) <= 30)
     .sort((a, b) => (b.endDate || '').localeCompare(a.endDate || ''))[0];
   if (!recent) return null;
-  const vlogs = await db.byTrip('vlogs', recent.id);
-  if (vlogs.some((v) => v.auto)) return null;
-  return h('a.welcome-card', { href: `#/trip/${recent.id}/vlog/auto` },
+  if ((await db.byTrip('books', recent.id)).length) return null;
+  if (!(await db.byTrip('media', recent.id)).length) return null;
+  return h('a.welcome-card', { href: `#/trip/${recent.id}/book/new` },
     h('span.welcome-icon', icon('sparkle', 26)),
-    h('span.welcome-text', h('strong', 'おかえりなさい！'), h('span', `「${recent.title}」の思い出ムービーを作ろう`)),
-    h('span.btn.primary.small', icon('movie', 14), 'つくる'),
+    h('span.welcome-text', h('strong', 'おかえりなさい！'), h('span', `「${recent.title}」の旅アルバムを作ろう`)),
+    h('span.btn.primary.small', icon('album', 14), 'つくる'),
   );
 }
 

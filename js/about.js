@@ -23,7 +23,7 @@ export default async function renderAbout(app) {
       h('li', h('strong', 'お金'), '：支出を記録して、同行者と割り勘・精算します。'),
       h('li', h('strong', '記録'), '：旅行中に「いま」を写真付きで残します。'),
       h('li', h('strong', 'アルバム'), '：写真と動画を日ごとに整理します。'),
-      h('li', h('strong', '作品'), '：おまかせムービー・スライドショー・自分で編集する動画を作ります。'),
+      h('li', h('strong', '作品'), '：写真から旅アルバムを自動で作ります。スライドショーや動画も作れます。'),
     )),
     section('ホーム画面に追加', installBlock()),
     section('データの保存について', h('div.form',
