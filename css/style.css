@@ -227,3 +227,9 @@ textarea { resize: vertical; }
   .toasts { top: calc(var(--topbar-h) + 6px + env(safe-area-inset-top, 0px)); bottom: auto; width: calc(100% - 32px); }
   .toast { text-align: center; max-width: 100%; }
 }
+/* ---- 旅を渡す ---- */
+.share-opts { display: flex; flex-direction: column; gap: 8px; }
+.share-opt { display: flex; gap: 12px; align-items: center; padding: 12px 14px; min-height: 56px; border: 2px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
+.share-opt:has(input:checked) { border-color: var(--ink-line); background: var(--sun-2); }
+.share-opt span { display: flex; flex-direction: column; min-width: 0; }
+.share-opt small { font-size: 12px; }

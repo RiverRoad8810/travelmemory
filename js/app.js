@@ -1,10 +1,10 @@
 // アプリ本体: ルーティング・旅行一覧・旅行シェル（タブ）
 import { db, mediaURL } from './db.js';
 import { createSampleTrip } from './sample.js';
-import { exportTrips, readBackup, restoreBackup, saveFile, backupName } from './backup.js';
+import { exportTrips, readBackup, restoreBackup, mergeBackup, saveFile, backupName } from './backup.js';
 import renderAbout from './about.js';
 import { registerSW, isPreviewBuild, isStandalone } from './pwa.js';
-import { initNative, isNative } from './native.js';
+import { initNative, isNative, shareFile } from './native.js';
 import { h, icon, modal, field, formData, confirmDialog, toast, empty, fmtDate, tripDays, ymd, pickFiles } from './ui.js';
 
 import planner from './views/planner.js';
@@ -184,7 +184,7 @@ function openMenu() {
     title: 'メニュー',
     content: h('div.menu-list',
       item('download', 'すべてバックアップ', '旅・写真・動画を 1 つのファイルに保存', () => backupTrips()),
-      item('upload', 'バックアップから復元', '.tmbackup ファイルを読み込む', restoreFromFile),
+      item('upload', 'ファイルから読み込む', 'バックアップや、同行者から届いた旅ファイル', restoreFromFile),
       item('info', 'このアプリについて', '使い方・プライバシー・利用規約・保存容量', () => navigate('#/about')),
     ),
   });
@@ -209,24 +209,64 @@ async function restoreFromFile() {
   try { backup = await readBackup(file); } catch (e) { toast(e.message, 4000); return; }
   const existing = new Set((await db.getAll('trips')).map((t) => t.id));
   const trips = backup.data.trips;
-  const overwrite = trips.filter((t) => existing.has(t.id));
+  const same = trips.filter((t) => existing.has(t.id));
+  const shared = backup.kind === 'share';
+  const nMedia = backup.data.media?.length || 0;
+  const doMerge = async () => {
+    toast('読み込んでいます…');
+    const r = await mergeBackup(backup);
+    toast(r.merged ? `旅に合流しました（${r.added}件を追加）` : `${r.trips}件の旅を追加しました`, 3500);
+    route();
+  };
+  const doReplace = async () => {
+    toast('復元しています…');
+    const n = await restoreBackup(backup);
+    toast(`${n}件の旅を復元しました`); route();
+  };
   modal({
-    title: 'バックアップから復元',
+    title: shared ? '旅ファイルを読み込む' : 'バックアップから復元',
     content: h('div.form',
-      h('p.muted', `${fmtDate(backup.exportedAt)} に作成されたバックアップ・写真と動画 ${backup.data.media.length} 件`),
-      h('ul.restore-list', trips.map((t) => h('li', h('strong', t.title), existing.has(t.id) ? h('span.chip', '上書き') : h('span.chip.accent', '新規')))),
-      overwrite.length ? h('p.error', `${overwrite.length}件の旅は、この端末のデータをバックアップの内容で置き換えます。`) : null,
+      h('p.muted', shared ? `${fmtDate(backup.exportedAt)} に渡された旅ファイル（写真なし）` : `${fmtDate(backup.exportedAt)} に作成されたバックアップ・写真と動画 ${nMedia} 件`),
+      h('ul.restore-list', trips.map((t) => h('li', h('strong', t.title), existing.has(t.id) ? h('span.chip.sky', 'この端末にもある') : h('span.chip.accent', '新規')))),
+      same.length ? h('div.form',
+        h('p', h('strong', '合流する'), '：この端末の内容はそのままに、足りない予定・支出・記録・メンバーを追加します（同行者と割り勘を合わせるときに）。'),
+        h('p', h('strong', '置き換える'), '：この端末の旅をファイルの内容で置き換えます。', h('span.error', 'この端末だけにある内容は消えます。'))) : null,
     ),
-    actions: [
-      { label: 'キャンセル' },
-      {
-        label: '復元する', primary: true, onClick: async () => {
-          toast('復元しています…');
-          const n = await restoreBackup(backup);
-          toast(`${n}件の旅を復元しました`); route();
-        },
+    actions: same.length
+      ? [{ label: 'キャンセル' }, { label: '置き換える', danger: true, onClick: async (close) => {
+          if (!(await confirmDialog(`${same.length}件の旅を、ファイルの内容で置き換えます。この端末だけにある内容は消えます。`, { okLabel: '置き換える' }))) return false;
+          close(); await doReplace();
+        } }, { label: '合流する', primary: true, onClick: doMerge }]
+      : [{ label: 'キャンセル' }, { label: shared ? '読み込む' : '復元する', primary: true, onClick: doMerge }],
+  });
+}
+
+/** 旅を同行者に渡す: 写真なし（軽い）か写真ありの旅ファイルを作って共有シートで送る */
+function shareTrip(trip) {
+  if (isPreviewBuild()) { toast('この表示ではファイルを送れません。公開版のアプリで使えます', 4000); return; }
+  let withMedia = false;
+  const opt = (value, title, desc) => h('label.share-opt',
+    h('input', { type: 'radio', name: 'share-media', checked: value === withMedia, onchange: () => { withMedia = value; } }),
+    h('span', h('strong', title), h('small.muted', desc)));
+  modal({
+    title: '同行者に旅を渡す',
+    content: h('div.form',
+      h('p', '旅ファイルを LINE などで送ると、相手の TravelMemory で、ホーム右上の「メニュー → ファイルから読み込む」から読み込めます。'),
+      h('div.share-opts',
+        opt(false, '写真なし（おすすめ）', '予定・支出・記録・メンバー。軽いのでそのまま送れます'),
+        opt(true, '写真・動画も入れる', 'ファイルが大きくなります'),
+      ),
+      h('p.hint', 'お互いに送り合って「合流する」を選ぶと、支出をまとめて割り勘できます。'),
+    ),
+    actions: [{ label: 'キャンセル' }, {
+      label: '送る', primary: true, onClick: async () => {
+        toast('旅ファイルを作っています…');
+        const blob = await exportTrips([trip.id], { media: withMedia });
+        const name = backupName(trip.title).replace('.tmbackup', withMedia ? '.tmbackup' : '-share.tmbackup');
+        const r = await shareFile(blob, name, { title: `旅ファイル「${trip.title}」`, text: `「${trip.title}」の旅ファイルです。TravelMemory で、ホーム右上の「メニュー → ファイルから読み込む」から読み込めます。` });
+        if (r === 'saved') toast(`ファイルを保存しました（${(blob.size / 1048576).toFixed(1)} MB）。LINE などで送ってください`, 4500);
       },
-    ],
+    }],
   });
 }
 
@@ -248,8 +288,9 @@ export function editTrip(trip) {
       field('帰着日', h('input', { type: 'date', name: 'endDate', value: t.endDate || '' })),
     ),
     trip ? details : h('details.trip-more', h('summary', 'タイトル・予算・メモ（あとからでもOK）'), h('div.form', details)),
-    trip ? h('button.btn.small', { type: 'button', style: { alignSelf: 'flex-start' }, onclick: () => backupTrips(trip) },
-      icon('download', 14), 'この旅をバックアップ') : null,
+    trip ? h('div.toolbar',
+      h('button.btn.small', { type: 'button', onclick: () => shareTrip(trip) }, icon('share', 14), '同行者に渡す'),
+      h('button.btn.small', { type: 'button', onclick: () => backupTrips(trip) }, icon('download', 14), 'この旅をバックアップ')) : null,
   );
   const actions = [];
   if (trip) actions.push({
@@ -338,7 +379,7 @@ function showIOSGuide() {
         h('li', '右上の ', h('strong', '「追加」'), ' を押します。'),
         h('li', 'ホーム画面にできた TravelMemory のアイコンから開きます。'),
       ),
-      h('p', h('strong', 'すでに旅を作っている場合'), '：ホーム画面のアプリと Safari ではデータが別々です。先にこの画面で「すべてバックアップ」してから、ホーム画面のアプリで「バックアップから復元」してください。'),
+      h('p', h('strong', 'すでに旅を作っている場合'), '：ホーム画面のアプリと Safari ではデータが別々です。先にこの画面で「すべてバックアップ」してから、ホーム画面のアプリで「メニュー → ファイルから読み込む」を使ってください。'),
       h('p.hint', 'ホーム画面から開いたアプリでは、データが自動で消えることはありません。'),
     ),
     actions: [{ label: 'すべてバックアップ', onClick: () => { backupTrips(); } }, { label: 'わかった', primary: true }],

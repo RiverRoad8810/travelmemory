@@ -111,6 +111,7 @@ export function mediaURL(media, kind = 'full') {
 function revokeAll() { for (const u of urlCache.values()) URL.revokeObjectURL(u); urlCache.clear(); }
 
 /** File 群を取り込み media として保存（サムネイル・尺・撮影日時を付与）。保存済み media 配列を返す */
+let lastSkipToast = 0;
 export async function addMediaFiles(tripId, files, extra = {}) {
   const out = [];
   const skipped = { big: 0, full: 0 };
@@ -133,6 +134,10 @@ export async function addMediaFiles(tripId, files, extra = {}) {
     await db.put('media', m);
     out.push(m);
   }
+  // 1 件ずつ呼ばれても同じ通知を連発しない（8 秒以内は 1 回）
+  const now = Date.now();
+  if ((skipped.big || skipped.full) && now - lastSkipToast < 8000) return out;
+  if (skipped.big || skipped.full) lastSkipToast = now;
   if (skipped.big) toast(`${skipped.big}件は大きすぎるため追加しませんでした（動画は ${MAX_VIDEO_BYTES / 1048576} MB まで）`, 5000);
   if (skipped.full) toast(`保存容量が足りないため ${skipped.full}件を追加できませんでした。バックアップして古い動画を整理してください`, 6000);
   return out;

@@ -70,6 +70,25 @@
 .jn-composer.jn-drag .jn-dropmsg { display: flex; }
 .jn-edit.jn-drag { outline: 2px dashed var(--accent); outline-offset: 6px; border-radius: var(--radius-sm); }
 
+/* ---- 写真からの提案 ---- */
+.jn-sugg { display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; }
+.jn-sugg[hidden] { display: none; }
+.jn-sugg-card { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; min-width: 0; border-style: dashed; }
+.jn-sugg-head { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.jn-sugg-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; padding-top: 2px; }
+.jn-sugg-text strong { font-size: 15px; overflow-wrap: anywhere; }
+.jn-sugg-text .muted { font-size: 13px; }
+.jn-sugg-x { width: 44px; height: 44px; margin: -10px -10px -6px 0; flex-shrink: 0; color: var(--muted); }
+.jn-sugg-x:hover { color: var(--text); background: var(--surface-2); }
+.jn-sugg-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.jn-sugg-thumbs { display: flex; gap: 6px; flex: 1 1 auto; min-width: 0; }
+.jn-sugg-thumbs img, .jn-sugg-more { width: 52px; height: 52px; border-radius: 10px; flex-shrink: 0; }
+.jn-sugg-thumbs img { object-fit: cover; display: block; background: var(--surface-2); }
+.jn-sugg-more { display: grid; place-items: center; background: var(--surface-2); color: var(--muted); font-size: 12px; font-weight: 800; }
+.jn-sugg-use { margin-left: auto; flex-shrink: 0; min-height: 44px; }
+.jn-sugg-morebtn { align-self: flex-start; min-height: 44px; padding: 0 6px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+.jn-sugg-morebtn:hover { text-decoration: underline; }
+
 /* ---- 日フィルタ ---- */
 .jn-chips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 10px; margin-bottom: 6px; scrollbar-width: none; }
 .jn-chips::-webkit-scrollbar { display: none; }
@@ -130,6 +149,7 @@
 
 @media (max-width: 600px) {
   .jn-tip { display: none; }
+  .jn-sugg-thumbs img, .jn-sugg-more { width: 46px; height: 46px; }
   .jn-when { flex: 1 1 100%; }
   .jn-mood { min-width: 52px; }
   .jn-list { padding-left: 26px; }

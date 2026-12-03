@@ -1,7 +1,10 @@
 // 旅行計画ビュー: 日程表 / 予算 / 持ち物リスト
 import { db } from '../db.js';
 import { h, icon, modal, field, formData, confirmDialog, toast, empty, fmtDate, tripDays, ymd, yen } from '../ui.js';
-import { totalJPY } from './money.js';
+import {
+  totalJPY, CARD_W, PAL, CARD_CAT, CARD_FOOTER_H, cardFont, cardFontsReady, cardCanvas, popBox, pill, cardIcon, tint,
+  fitText, wrapText, cardBackdrop, cardDecor, cardFooter, canvasToPNG, safeName, previewShare,
+} from './money.js';
 
 /** カテゴリ定義（slug は CSS 変数 --pl-cat-<slug> に対応） */
 const CATS = [
@@ -27,7 +30,211 @@ const sortItems = (a, b) =>
   (a.time || NO_TIME).localeCompare(b.time || NO_TIME) || (a.order ?? 0) - (b.order ?? 0);
 const sortPack = (a, b) => (a.order ?? 0) - (b.order ?? 0);
 const mapURL = (place) => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(place);
+
+/** その日のルート（時刻順）。同じ場所が続く場合はまとめる。2 か所未満なら null */
+function routeURL(items) {
+  const stops = [];
+  for (const p of items) {
+    const place = (p.place || '').trim();
+    if (place && place !== stops[stops.length - 1]) stops.push(place);
+  }
+  if (stops.length < 2) return null;
+  const origin = stops[0], destination = stops[stops.length - 1];
+  let mid = stops.slice(1, -1);
+  if (mid.length > 9) { // Google マップの経由地は最大 9 か所 → 均等に間引く
+    const n = mid.length;
+    mid = Array.from({ length: 9 }, (_, i) => mid[Math.round((i * (n - 1)) / 8)]);
+  }
+  let url = 'https://www.google.com/maps/dir/?api=1&origin=' + encodeURIComponent(origin) + '&destination=' + encodeURIComponent(destination);
+  if (mid.length) url += '&waypoints=' + mid.map(encodeURIComponent).join('%7C');
+  return url + '&travelmode=transit';
+}
 const num = (v) => (v == null || v === '' || isNaN(Number(v)) ? 0 : Number(v));
+
+// ================= しおり画像（canvas, 幅 1080px）=================
+// 色は常にライトのデザイン（money.js の PAL / CARD_CAT = style.css・planner.css のライト値）。写真は描かない。
+const SH_P = 56, SH_IW = CARD_W - SH_P * 2;
+const SH_MAX_H = 6000; // これを超えそうなら日ごとに分けて複数枚にする
+const SH_BOTTOM = CARD_FOOTER_H + 24;
+
+function shioriDates(trip, days) {
+  if (!trip.startDate) return '';
+  const y = trip.startDate.slice(0, 4);
+  const end = trip.endDate && trip.endDate !== trip.startDate ? ` 〜 ${fmtDate(trip.endDate)}` : '';
+  const n = days.length;
+  return `${y}年 ${fmtDate(trip.startDate)}${end}・${n > 1 ? `${n - 1}泊${n}日` : '日帰り'}`;
+}
+
+/** 1 ページ目の見出し */
+function shioriHeader(mg, trip, days) {
+  mg.font = cardFont(800, 76);
+  const titleLines = wrapText(mg, trip.title || '旅', CARD_W - SH_P - 300, 3);
+  mg.font = cardFont(500, 36);
+  const destLines = trip.destination ? wrapText(mg, trip.destination, SH_IW - 56, 2) : [];
+  const dates = shioriDates(trip, days);
+  const hgt = 64 + 60 + 36 + titleLines.length * 96 + 12 + destLines.length * 54 + (dates ? 56 : 0) + 44;
+  return {
+    h: hgt,
+    draw(g, y) {
+      cardDecor(g, CARD_W);
+      y += 64;
+      pill(g, '旅のしおり', SH_P, y);
+      y += 60 + 36;
+      g.fillStyle = PAL.text; g.font = cardFont(800, 76);
+      for (const l of titleLines) { g.fillText(l, SH_P, y + 76); y += 96; }
+      y += 12;
+      g.font = cardFont(500, 36); g.fillStyle = PAL.muted;
+      destLines.forEach((l, i) => {
+        if (!i) cardIcon(g, 'map', SH_P, y + 10, 38, PAL.accent, 2.2);
+        g.fillText(l, SH_P + 56, y + 42); y += 54;
+      });
+      if (dates) {
+        cardIcon(g, 'plan', SH_P, y + 12, 38, PAL.skyText, 2.2);
+        g.font = cardFont(800, 34); g.fillStyle = PAL.text;
+        g.fillText(fitText(g, dates, SH_IW - 56), SH_P + 56, y + 44);
+      }
+    },
+  };
+}
+
+/** 2 枚目以降の見出し（ページ番号はあとで決まるので draw 時に受け取る） */
+function shioriSubHeader(trip) {
+  return {
+    h: 64 + 60 + 24 + 64 + 28,
+    draw(g, y, page, pages) {
+      y += 64;
+      pill(g, `旅のしおり（${page}/${pages}）`, SH_P, y);
+      y += 60 + 24;
+      g.fillStyle = PAL.text; g.font = cardFont(800, 52);
+      g.fillText(fitText(g, trip.title || '旅', SH_IW), SH_P, y + 52);
+    },
+  };
+}
+
+/** 1 日分（見出しのピル + 予定カード） */
+function shioriDay(mg, b) {
+  const TX = 268, TW = SH_IW - TX - 36;
+  const rows = b.items.map((p) => {
+    mg.font = cardFont(800, 38);
+    const lines = wrapText(mg, p.title || '', TW, 3);
+    const place = (p.place || '').trim();
+    const inner = Math.max(76, lines.length * 52 + (place ? 46 : 0));
+    return { p, lines, place, h: inner + 48 };
+  });
+  const cardH = rows.reduce((s, r) => s + r.h, 0) + 16;
+  return {
+    h: 60 + 24 + cardH + 8 + 44,
+    draw(g, y) {
+      const w = pill(g, b.label, SH_P, y, { fill: PAL.sun, color: PAL.ink, size: 34 });
+      if (b.sub && !b.undated) {
+        g.font = cardFont(800, 38); g.fillStyle = PAL.text; g.textBaseline = 'middle';
+        g.fillText(b.sub, SH_P + w + 20, y + 31);
+        g.textBaseline = 'alphabetic';
+      }
+      y += 60 + 24;
+      popBox(g, SH_P, y, SH_IW, cardH);
+      let ry = y + 8;
+      rows.forEach((r, i) => {
+        if (i) {
+          g.save(); g.setLineDash([10, 10]); g.strokeStyle = PAL.border; g.lineWidth = 3;
+          g.beginPath(); g.moveTo(SH_P + 32, ry); g.lineTo(SH_P + SH_IW - 32, ry); g.stroke(); g.restore();
+        }
+        const top = ry + 24;
+        const c = catOf(r.p.category);
+        const color = CARD_CAT[c.slug] || CARD_CAT.other;
+        // 時刻
+        g.font = cardFont(800, 36); g.fillStyle = r.p.time ? PAL.text : PAL.muted;
+        g.fillText(r.p.time || '--:--', SH_P + 32, top + 50);
+        // カテゴリのタイル
+        popBox(g, SH_P + 164, top, 76, 76, { r: 22, fill: tint(color, 0.16), lw: 0, drop: 0 });
+        cardIcon(g, c.icon, SH_P + 164 + 17, top + 17, 42, color, 2.2);
+        // タイトル・場所
+        g.font = cardFont(800, 38); g.fillStyle = PAL.text;
+        let ty = top;
+        for (const l of r.lines) { g.fillText(l, SH_P + TX, ty + 44); ty += 52; }
+        if (r.place) {
+          cardIcon(g, 'map', SH_P + TX - 2, ty + 8, 30, PAL.muted, 2.2);
+          g.font = cardFont(500, 30); g.fillStyle = PAL.muted;
+          g.fillText(fitText(g, r.place, TW - 40), SH_P + TX + 38, ty + 34);
+        }
+        ry += r.h;
+      });
+    },
+  };
+}
+
+/** 持ち物のまとめ（2 列のチェックリスト） */
+function shioriPacking(mg, packing) {
+  const LIMIT = 30;
+  const items = [...packing].sort(sortPack);
+  const shown = items.slice(0, LIMIT);
+  const more = items.length - shown.length;
+  const nRows = Math.ceil(shown.length / 2);
+  const cardH = 40 + nRows * 60 + (more ? 52 : 0);
+  const checked = items.filter((p) => p.checked).length;
+  return {
+    h: 60 + 24 + cardH + 8 + 44,
+    draw(g, y) {
+      const w = pill(g, '持ち物', SH_P, y, { fill: PAL.sky, color: '#ffffff', size: 34 });
+      g.font = cardFont(800, 32); g.fillStyle = PAL.muted; g.textBaseline = 'middle';
+      g.fillText(`準備OK ${checked} / ${items.length}`, SH_P + w + 20, y + 31);
+      g.textBaseline = 'alphabetic';
+      y += 60 + 24;
+      popBox(g, SH_P, y, SH_IW, cardH);
+      const colW = (SH_IW - 64) / 2;
+      shown.forEach((p, i) => {
+        const x = SH_P + 32 + (i % 2) * colW;
+        const ry = y + 20 + Math.floor(i / 2) * 60;
+        popBox(g, x, ry + 12, 34, 34, { r: 9, fill: p.checked ? PAL.sky : PAL.surface, lw: 3, drop: 0 });
+        if (p.checked) cardIcon(g, 'check', x + 5, ry + 17, 24, '#ffffff', 3.4);
+        g.font = cardFont(500, 30); g.fillStyle = p.checked ? PAL.muted : PAL.text;
+        g.fillText(fitText(g, p.text, colW - 70), x + 50, ry + 40);
+      });
+      if (more) {
+        g.font = cardFont(500, 28); g.fillStyle = PAL.muted;
+        g.fillText(`ほか ${more} 件`, SH_P + 32, y + 20 + nRows * 60 + 34);
+      }
+    },
+  };
+}
+
+/**
+ * しおり画像を作る。長いときは日ごとに区切って複数枚（各 ~6000px 以内）にする。
+ * @returns {Promise<Blob[]>} PNG
+ */
+export async function drawShiori({ trip, days, buckets, packing = [] }) {
+  await cardFontsReady();
+  const { g: mg } = cardCanvas(1, 1);
+  const head = shioriHeader(mg, trip, days);
+  const sub = shioriSubHeader(trip);
+  const blocks = buckets.filter((b) => b.items.length).map((b) => shioriDay(mg, b));
+  if (packing.length) blocks.push(shioriPacking(mg, packing));
+
+  // ページ分け（1 ブロックが単独で上限を超える場合はそのまま 1 枚にする）
+  const pages = [{ head, blocks: [], h: head.h }];
+  for (const b of blocks) {
+    let pg = pages[pages.length - 1];
+    if (pg.blocks.length && pg.h + b.h + SH_BOTTOM > SH_MAX_H) {
+      pg = { head: sub, blocks: [], h: sub.h };
+      pages.push(pg);
+    }
+    pg.blocks.push(b); pg.h += b.h;
+  }
+
+  const out = [];
+  for (let i = 0; i < pages.length; i++) {
+    const pg = pages[i];
+    const H = pg.h + SH_BOTTOM;
+    const { c, g } = cardCanvas(CARD_W, H);
+    cardBackdrop(g, CARD_W, H);
+    pg.head.draw(g, 0, i + 1, pages.length);
+    let y = pg.head.h;
+    for (const b of pg.blocks) { b.draw(g, y); y += b.h; }
+    cardFooter(g, CARD_W, H - SH_BOTTOM);
+    out.push(await canvasToPNG(c));
+  }
+  return out;
+}
 
 export default {
   id: 'plan',
@@ -65,12 +272,13 @@ export default {
 
     // 画面の主役ボタン（予定がまだ無いときは空状態のボタンだけを出す）
     const addBtn = h('button.btn.primary', { onclick: () => editItem(null, defaultDate()) }, icon('plus'), '予定を追加');
+    const shareBtn = h('button.btn.small.pl-share-btn', { onclick: () => shareShiori() }, icon('share', 14), 'しおりを画像で送る');
 
     root.append(h('div.pl-layout',
       h('div.pl-main',
         h('div.section-head',
           h('div.pl-head-title', h('h2', '日程表'), itinSummary),
-          addBtn,
+          h('div.toolbar.pl-head-tools', shareBtn, addBtn),
         ),
         itinEl,
       ),
@@ -106,6 +314,7 @@ export default {
       const done = plans.filter((p) => p.done).length;
       itinSummary.textContent = plans.length ? `${plans.length}件・完了 ${done}` : '';
       addBtn.hidden = !plans.length;
+      shareBtn.hidden = !plans.length;
       if (!plans.length) {
         itinEl.replaceChildren(h('div.pl-empty',
           empty('plan', '最初の予定を追加しよう', '行きたい場所や予約の時間を入れておくと、日ごとの日程表になります。',
@@ -118,6 +327,7 @@ export default {
     function renderDay(b) {
       const subtotal = b.items.reduce((s, p) => s + num(p.cost), 0);
       const isToday = b.date && b.date === today;
+      const route = b.undated ? null : routeURL(b.items);
       return h('section.pl-day' + (isToday ? '.today' : '') + (b.undated ? '.undated' : ''),
         h('header.pl-day-head',
           h('div.pl-day-title',
@@ -130,6 +340,9 @@ export default {
         b.items.length
           ? h('ul.pl-items', b.items.map(renderItem))
           : h('button.pl-day-empty', { onclick: () => editItem(null, b.date) }, icon('plus', 16), 'この日の予定を追加'),
+        route ? h('div.pl-route',
+          h('a.pl-route-link', { href: route, target: '_blank', rel: 'noopener noreferrer' }, icon('map', 16), 'ルートを地図で見る'),
+          h('span.hint', '時刻順・電車などで Google マップを開きます')) : null,
       );
     }
 
@@ -428,6 +641,25 @@ export default {
       for (const p of targets) await db.delete('packing', p.id);
       packing = packing.filter((p) => !p.checked);
       if (alive) renderPacking();
+    }
+
+    // ---------- しおりを画像で送る ----------
+    let sharing = false;
+    async function shareShiori() {
+      if (sharing) return;
+      sharing = true;
+      shareBtn.disabled = true;
+      try {
+        const blobs = await drawShiori({ trip, days, buckets: buckets(), packing });
+        if (!alive) return;
+        previewShare(openModal, {
+          title: 'しおりを画像で送る', blobs, fileBase: `しおり-${safeName(trip.title)}`,
+          shareTitle: `${trip.title || '旅'} のしおり`,
+          hint: '写真は使わず文字だけの画像です。位置情報は含まれません。',
+        });
+      } catch {
+        toast('画像を作れませんでした');
+      } finally { sharing = false; shareBtn.disabled = false; }
     }
 
     // ---------- 初回描画 ----------

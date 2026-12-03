@@ -8,12 +8,20 @@ import { saveOrShare } from './native.js';
 const MAGIC = 'TMB1';
 // 保存対象のストアは db.js の STORES を使う（ストアを増やしてもバックアップ漏れが起きない）
 
-/** 指定した旅（省略時はすべて）を 1 つの Blob にまとめる */
-export async function exportTrips(tripIds) {
+// 写真なしで「旅を渡す」ときに省くストア（写真・動画と、それを素材にする作品）
+const MEDIA_STORES = ['media', 'vlogs', 'shows'];
+
+/**
+ * 指定した旅（省略時はすべて）を 1 つの Blob にまとめる。
+ * opts.media === false なら写真・動画・作品を省いた軽いファイル（同行者に渡す用）
+ */
+export async function exportTrips(tripIds, opts = {}) {
+  const withMedia = opts.media !== false;
   const allTrips = await db.getAll('trips');
   const trips = tripIds ? allTrips.filter((t) => tripIds.includes(t.id)) : allTrips;
   const data = { trips };
   for (const s of STORES.slice(1)) {
+    if (!withMedia && MEDIA_STORES.includes(s)) continue;
     data[s] = [];
     for (const t of trips) data[s].push(...await db.byTrip(s, t.id));
   }
@@ -23,7 +31,7 @@ export async function exportTrips(tripIds) {
     return v;
   });
   const header = new TextEncoder().encode(JSON.stringify({
-    app: 'TravelMemory', format: 1, exportedAt: new Date().toISOString(),
+    app: 'TravelMemory', format: 1, exportedAt: new Date().toISOString(), kind: withMedia ? 'backup' : 'share',
     blobs: blobs.map((b) => ({ size: b.size, type: b.type })),
   }).slice(0, -1) + `,"data":${json}}`);
   const len = new Uint8Array(4);
@@ -50,7 +58,7 @@ export async function readBackup(file) {
     }
     return v;
   };
-  return { exportedAt: meta.exportedAt, data: revive(meta.data) };
+  return { exportedAt: meta.exportedAt, kind: meta.kind || 'backup', data: revive(meta.data) };
 }
 
 /** 読み込んだ内容を保存する。同じ id の旅は上書き（復元） */
@@ -58,6 +66,34 @@ export async function restoreBackup({ data }) {
   for (const t of data.trips) await db.deleteTrip(t.id).catch(() => {});
   for (const s of STORES) for (const obj of data[s] || []) await db.put(s, await materialize(obj));
   return data.trips.length;
+}
+
+/**
+ * 合流: 同行者から受け取った旅を、この端末の旅に足し合わせる（消さない・上書きしない）。
+ * - 旅本体: メンバー（id）と通貨（code）を足す。ほかの項目はこの端末の内容を残す
+ * - 予定・支出・記録・写真など: この端末に無い id のものだけ追加
+ * 戻り値: { trips: 新しく追加した旅の数, merged: 合流した旅の数, added: 追加した項目数 }
+ */
+export async function mergeBackup({ data }) {
+  const res = { trips: 0, merged: 0, added: 0 };
+  for (const inc of data.trips) {
+    const cur = await db.get('trips', inc.id);
+    if (!cur) { await db.put('trips', await materialize(inc)); res.trips++; continue; }
+    const members = [...(cur.members || [])];
+    for (const m of inc.members || []) if (!members.some((x) => x.id === m.id)) members.push(m);
+    const currencies = [...(cur.currencies || [])];
+    for (const c of inc.currencies || []) if (!currencies.some((x) => x.code === c.code)) currencies.push(c);
+    await db.put('trips', { ...cur, members, currencies });
+    res.merged++;
+  }
+  for (const s of STORES.slice(1)) {
+    for (const obj of data[s] || []) {
+      if (await db.get(s, obj.id)) continue;
+      await db.put(s, await materialize(obj));
+      res.added++;
+    }
+  }
+  return res;
 }
 
 /** ファイル参照の Blob を実体化（元ファイルが消えても読めるように）。入れ子も対象 */

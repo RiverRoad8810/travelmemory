@@ -1,5 +1,6 @@
 // アルバム: 旅の写真・動画の一覧／ビューア／編集
-import { db, mediaURL, addMediaFiles, deleteMedia, onChange } from '../db.js';
+import { db, mediaURL, addMediaFiles, deleteMedia, onChange, MAX_IMAGE_BYTES, MAX_VIDEO_BYTES } from '../db.js';
+import { readExifDate } from '../exif.js';
 import { h, icon, modal, toast, confirmDialog, empty, pickFiles, fmtDate, tripDays, ymd, fmtDuration } from '../ui.js';
 import { saveOrShare, isNative } from '../native.js';
 
@@ -56,6 +57,58 @@ function debounce(fn, ms) {
   d.flush = (...a) => { if (t) { clearTimeout(t); t = null; fn(...a); } };
   d.cancel = () => { clearTimeout(t); t = null; };
   return d;
+}
+
+// ---------- 一括取り込みの振り分け ----------
+/** 'YYYY-MM-DD' -> 'M/D' */
+function mdOf(s) { const [, m, d] = String(s).split('-'); return `${Number(m)}/${Number(d)}`; }
+/** 旅の日程 { start, end }（'YYYY-MM-DD'）。日程が無ければ null */
+function tripRange(t) {
+  if (!t?.startDate) return null;
+  return { start: t.startDate, end: t.endDate && t.endDate >= t.startDate ? t.endDate : t.startDate };
+}
+/** 「写真 20枚・動画 2本」 */
+function countLabel(items) {
+  const v = items.filter((it) => it.type === 'video').length;
+  const p = items.length - v;
+  return [p ? `写真 ${p}枚` : '', v ? `動画 ${v}本` : ''].filter(Boolean).join('・');
+}
+/** 各ファイルの撮影日時を読む（写真は EXIF → 更新日時、動画は更新日時）。中止されたら null */
+async function scanFiles(files, onStep, isStopped) {
+  const out = [];
+  for (let i = 0; i < files.length; i++) {
+    if (isStopped()) return null;
+    const file = files[i];
+    const type = file.type.startsWith('video/') ? 'video' : 'image';
+    let time = null;
+    if (type === 'image') { try { time = await readExifDate(file); } catch { time = null; } }
+    if (!(time instanceof Date) || isNaN(time)) time = new Date(file.lastModified || Date.now());
+    out.push({ file, type, time });
+    // 数件ごとに描画の機会を渡して UI を止めない
+    if (i % 4 === 3 || i === files.length - 1) { onStep(i + 1); await new Promise((r) => setTimeout(r, 0)); }
+  }
+  return out;
+}
+/**
+ * 撮影日で振り分ける。items: [{file,type,time:Date}]
+ * 戻り値 { own: この旅の日程|null, inRange, others: [{trip, range, items}], outside }
+ */
+export function classifyImport(items, trip, trips = []) {
+  const own = tripRange(trip);
+  if (!own) return { own: null, inRange: items.slice(), others: [], outside: [] };
+  const ranges = trips.filter((t) => t.id !== trip.id).map((t) => ({ trip: t, range: tripRange(t) })).filter((x) => x.range)
+    .sort((a, b) => a.range.start.localeCompare(b.range.start));
+  const inRange = [], outside = [];
+  const others = new Map();
+  for (const it of items) {
+    const d = ymd(it.time);
+    if (d >= own.start && d <= own.end) { inRange.push(it); continue; }
+    const hit = ranges.find((x) => d >= x.range.start && d <= x.range.end);
+    if (!hit) { outside.push(it); continue; }
+    if (!others.has(hit.trip.id)) others.set(hit.trip.id, { trip: hit.trip, range: hit.range, items: [] });
+    others.get(hit.trip.id).items.push(it);
+  }
+  return { own, inRange, others: [...others.values()], outside };
 }
 
 export default {
@@ -394,33 +447,177 @@ export default {
       if (files.length) importFiles(files);
     }
 
+    let importCtl = null; // 取り込み中の { stop(), closeModal() }
+
+    /** 選んだファイルを「撮影日の確認 → 振り分け確認 → 取り込み」の順で追加する */
     async function importFiles(files) {
       files = files.filter((f) => /^(image|video)\//.test(f.type));
       if (!files.length) { toast('写真・動画のファイルを選んでください'); return; }
       if (S.busy) { toast('取り込み中です。完了までお待ちください'); return; }
       S.busy = true; renderHead();
-      let added = 0;
-      const bar = h('div.album-progress-bar', h('span'));
-      const text = h('span');
-      progress.replaceChildren(h('div.album-progress-row', h('span.album-spinner'), text), bar);
+      const ctl = importCtl = { stopped: false, stop() { this.stopped = true; }, closeModal: null };
+      try {
+        // 1. 撮影日時の確認
+        const bar = showProgress('写真を確認しています…', files.length, () => ctl.stop());
+        const items = await scanFiles(files, bar.step, () => ctl.stopped || disposed);
+        bar.done();
+        if (!items || disposed) { if (!disposed) toast('取り込みを中止しました'); return; }
+
+        // 2. 振り分け（旅の日程が無ければそのまま全部この旅へ）
+        const trips = await db.getAll('trips');
+        const plan = classifyImport(items, ctx.trip, trips);
+        let list;
+        if (!plan.own || (!plan.others.length && !plan.outside.length)) {
+          list = items.map((it) => ({ ...it, target: ctx.trip }));
+        } else {
+          list = await confirmImport(plan, ctl);
+          if (!list || disposed) return;
+          if (!list.length) { toast('追加する写真・動画がありません'); return; }
+        }
+
+        // 3. 取り込み
+        await runImport(list, ctl);
+      } catch (e) {
+        console.error(e);
+        if (!disposed) toast('取り込みに失敗しました: ' + (e.message || e));
+      } finally {
+        if (importCtl === ctl) importCtl = null;
+        S.busy = false;
+        if (!disposed) { hideProgress(); renderHead(); await load(); }
+      }
+    }
+
+    /** 進捗表示（中止ボタン付き）。step(i) で更新 */
+    function showProgress(label, total, onStop) {
+      const fill = h('span');
+      const barEl = h('div.album-progress-bar', { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(total), 'aria-label': label }, fill);
+      const text = h('span.album-progress-text');
+      const stopBtn = h('button.btn.small.album-progress-stop', {
+        type: 'button', onclick: () => { stopBtn.disabled = true; stopBtn.textContent = '中止しています…'; onStop(); },
+      }, '中止');
+      progress.replaceChildren(h('div.album-progress-row', h('span.album-spinner'), text, stopBtn), barEl);
       progress.hidden = false;
       const step = (i) => {
-        text.textContent = `取り込み中… ${i} / ${files.length}`;
-        bar.firstChild.style.width = `${Math.round((i / files.length) * 100)}%`;
+        text.textContent = `${label} ${i} / ${total}`;
+        fill.style.width = `${total ? Math.round((i / total) * 100) : 0}%`;
+        barEl.setAttribute('aria-valuenow', String(i));
       };
       step(0);
-      for (let i = 0; i < files.length; i++) {
-        if (disposed) break;
-        try { added += (await addMediaFiles(ctx.tripId, [files[i]])).length; } catch (e) { console.error(e); }
-        step(i + 1);
+      return { step, done: hideProgress };
+    }
+    function hideProgress() { progress.hidden = true; progress.replaceChildren(); }
+
+    /** 振り分けの確認モーダル。追加する [{file,type,time,target}] を返す（キャンセルは null） */
+    function confirmImport(plan, ctl) {
+      return new Promise((resolve) => {
+        const urls = [];
+        const choices = []; // { input, items, target }
+        let result = null;
+
+        const thumbs = (items) => h('div.album-imp-thumbs',
+          items.slice(0, 6).map((it) => {
+            if (it.type !== 'image') return h('span.album-imp-thumb.is-video', icon('vlog', 18));
+            const url = URL.createObjectURL(it.file);
+            urls.push(url);
+            const img = h('img', { src: url, alt: '', decoding: 'async', draggable: false });
+            img.addEventListener('error', () => img.replaceWith(icon('album', 18)), { once: true });
+            return h('span.album-imp-thumb', img);
+          }),
+          items.length > 6 ? h('span.album-imp-more', `+${items.length - 6}`) : null);
+
+        const choice = (label, items, target, checked) => {
+          const input = h('input', { type: 'checkbox', checked, onchange: update });
+          choices.push({ input, items, target });
+          return h('div.album-imp-choice',
+            h('label.album-imp-check', input, h('span', label), h('span.album-imp-n.muted', countLabel(items))),
+            thumbs(items));
+        };
+        const section = (title, total, ...kids) => h('section.album-imp-group',
+          h('h4.album-imp-title', h('span', title), h('span.chip', `${total}件`)), ...kids);
+
+        const { own, inRange, others, outside } = plan;
+        const otherTotal = others.reduce((s, g) => s + g.items.length, 0);
+        const content = h('div.album-imp',
+          h('p.album-imp-lead.muted', '撮影日で振り分けました。追加するものにチェックを入れてください。'),
+          inRange.length ? section(`この旅の期間（${mdOf(own.start)}〜${mdOf(own.end)}）`, inRange.length,
+            choice('この旅に追加する', inRange, ctx.trip, true)) : null,
+          others.length ? section('ほかの旅の期間', otherTotal,
+            ...others.map((g) => choice(`『${g.trip.title || '無題の旅'}』に追加する（${mdOf(g.range.start)}〜${mdOf(g.range.end)}）`, g.items, g.trip, true))) : null,
+          outside.length ? section('期間外', outside.length,
+            h('p.album-imp-note.muted', '旅の日程の前後に撮られたものです。'),
+            choice('この旅に追加する', outside, ctx.trip, false)) : null,
+        );
+
+        const m = modal({
+          title: '追加する写真・動画の確認', content,
+          actions: [
+            { label: 'キャンセル' },
+            {
+              label: '追加する', primary: true,
+              onClick: () => { result = choices.filter((c) => c.input.checked).flatMap((c) => c.items.map((it) => ({ ...it, target: c.target }))); },
+            },
+          ],
+          onClose: () => { urls.forEach((u) => URL.revokeObjectURL(u)); urls.length = 0; ctl.closeModal = null; resolve(result); },
+        });
+        ctl.closeModal = m.close;
+        const okBtn = m.el.querySelector('.modal-foot .btn.primary');
+        function update() {
+          const n = choices.reduce((s, c) => s + (c.input.checked ? c.items.length : 0), 0);
+          if (!okBtn) return;
+          okBtn.textContent = n ? `${n}件を追加する` : '追加する';
+          okBtn.disabled = !n;
+        }
+        update();
+      });
+    }
+
+    /** 重複を除いて 1 件ずつ取り込む（進捗・中止対応） */
+    async function runImport(list, ctl) {
+      const known = new Map(); // tripId -> Set(name+size)
+      const keyOf = (name, size) => `${name}\u0000${size}`;
+      const queue = [];
+      let dup = 0, dupVideo = false, big = 0;
+      for (const it of list) {
+        const tid = it.target.id;
+        if (!known.has(tid)) {
+          const ms = await db.byTrip('media', tid);
+          known.set(tid, new Set(ms.map((m) => keyOf(m.name, m.blob?.size))));
+        }
+        const set = known.get(tid);
+        const k = keyOf(it.file.name, it.file.size);
+        if (set.has(k)) { dup++; if (it.type === 'video') dupVideo = true; continue; }
+        set.add(k); // 同じファイルを 2 回選んだ場合も 1 回だけ
+        if (it.file.size > (it.type === 'video' ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES)) { big++; continue; }
+        queue.push(it);
       }
-      S.busy = false;
       if (disposed) return;
-      progress.hidden = true;
-      progress.replaceChildren();
-      toast(added ? `${added}件追加しました` : '追加できませんでした');
-      if (added < files.length && added) toast(`${files.length - added}件は読み込めませんでした`);
-      await load();
+
+      let added = 0;
+      const perTrip = new Map(); // 他の旅に追加した件数
+      if (queue.length) {
+        const bar = showProgress('追加しています…', queue.length, () => ctl.stop());
+        for (let i = 0; i < queue.length; i++) {
+          if (ctl.stopped || disposed) break;
+          const it = queue[i];
+          try {
+            const n = (await addMediaFiles(it.target.id, [it.file])).length;
+            added += n;
+            if (n && it.target.id !== ctx.tripId) {
+              const p = perTrip.get(it.target.id) || { title: it.target.title || '無題の旅', n: 0 };
+              p.n += n; perTrip.set(it.target.id, p);
+            }
+          } catch (e) { console.error(e); }
+          bar.step(i + 1);
+        }
+      }
+      if (disposed) return;
+
+      const extra = [...perTrip.values()].map((p) => `『${p.title}』に ${p.n}件`).join('、');
+      if (ctl.stopped) toast(`中止しました。${added}件を追加しました${extra ? `（${extra}）` : ''}`, 4000);
+      else if (added) toast(`${added}件を追加しました${extra ? `（${extra}）` : ''}`, 4000);
+      else if (queue.length) toast('追加できませんでした');
+      if (dup) toast(`同じ${dupVideo ? '写真・動画' : '写真'} ${dup}${dupVideo ? '件' : '枚'}はスキップしました`, 4000);
+      if (big) toast(`${big}件は大きすぎるため追加しませんでした（写真は ${MAX_IMAGE_BYTES / 1048576} MB・動画は ${MAX_VIDEO_BYTES / 1048576} MB まで）`, 5000);
     }
 
     // ---------- ドラッグ＆ドロップ ----------
@@ -733,6 +930,8 @@ export default {
 
     return () => {
       disposed = true;
+      importCtl?.stop();
+      importCtl?.closeModal?.();
       offChange();
       clearTimeout(reloadTimer);
       document.removeEventListener('keydown', onKey);

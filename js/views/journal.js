@@ -248,6 +248,38 @@ function openEditor(entry, mediaById, tripId, onDone) {
   });
 }
 
+// ---------------- 写真からの記録の提案 ----------------
+const CLUSTER_GAP = 90 * 60 * 1000; // 90 分以上あいたら別のまとまり
+const SUGGEST_MAX = 3;
+const dismissKey = (tripId) => `tm-jn-dismiss-${tripId}`;
+function loadDismissed(tripId) {
+  try { const v = JSON.parse(localStorage.getItem(dismissKey(tripId)) || '[]'); return new Set(Array.isArray(v) ? v : []); } catch { return new Set(); }
+}
+function saveDismissed(tripId, set) {
+  try { localStorage.setItem(dismissKey(tripId), JSON.stringify([...set])); } catch { /* 保存できなくても続行 */ }
+}
+/**
+ * まだ記録に使われていない写真を撮影時刻でまとめる（2 枚以上のまとまりだけ・新しい順）。
+ * 戻り値 [{ key: 先頭 media の id, start: ISO, items: media[] }]
+ */
+export function clusterSuggestions(media, entries, dismissed = new Set()) {
+  const used = new Set(entries.flatMap((e) => e.mediaIds || []));
+  const photos = media
+    .filter((m) => m.type === 'image' && !used.has(m.id) && !isNaN(Date.parse(m.takenAt)))
+    .sort((a, b) => Date.parse(a.takenAt) - Date.parse(b.takenAt));
+  const clusters = [];
+  let cur = null, prev = 0;
+  for (const m of photos) {
+    const t = Date.parse(m.takenAt);
+    if (!cur || t - prev > CLUSTER_GAP) { cur = []; clusters.push(cur); }
+    cur.push(m); prev = t;
+  }
+  return clusters
+    .filter((c) => c.length >= 2 && !dismissed.has(c[0].id))
+    .map((c) => ({ key: c[0].id, start: c[0].takenAt, items: c }))
+    .sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
+}
+
 // ---------------- ビュー本体 ----------------
 export default {
   id: 'journal',
@@ -264,10 +296,22 @@ export default {
 
     // ---- コンポーザー ----
     const previews = h('div.jn-previews');
-    const pending = createPending(() => {
-      previews.replaceChildren(...pending.render());
-      previews.hidden = !pending.size;
-    });
+    let attached = []; // アルバムにある写真（提案から添付）。保存時は mediaIds にそのまま入れる
+    const drawPreviews = () => {
+      previews.replaceChildren(
+        ...attached.map((m) => h('div.jn-thumb',
+          h('img', { src: mediaURL(m, 'thumb'), alt: m.caption || m.name || '' }),
+          h('button.jn-thumb-x', {
+            type: 'button', 'aria-label': '取り除く',
+            onclick: () => setAttached(attached.filter((x) => x !== m)),
+          }, icon('close', 14)),
+        )),
+        ...pending.render(),
+      );
+      previews.hidden = !pending.size && !attached.length;
+    };
+    const pending = createPending(drawPreviews);
+    function setAttached(list) { attached = list; drawPreviews(); renderSuggestions(); }
     previews.hidden = true;
 
     const text = h('textarea.jn-text', {
@@ -285,7 +329,7 @@ export default {
     let posting = false;
     async function post() {
       if (posting) return;
-      if (!text.value.trim() && !place.value.trim() && !pending.size) {
+      if (!text.value.trim() && !place.value.trim() && !pending.size && !attached.length) {
         toast('本文・場所・写真のいずれかを入力してください'); text.focus(); return;
       }
       posting = true; postBtn.disabled = true; postBtn.lastChild.textContent = '保存中…';
@@ -294,9 +338,9 @@ export default {
         const entry = await db.put('entries', {
           tripId, datetime: fromLocalInput(when.value),
           text: text.value.trim(), place: place.value.trim(), mood: mood.value,
-          mediaIds: added.map((m) => m.id), createdAt: new Date().toISOString(),
+          mediaIds: [...attached.map((m) => m.id), ...added.map((m) => m.id)], createdAt: new Date().toISOString(),
         });
-        text.value = ''; place.value = ''; mood.value = ''; pending.clear();
+        text.value = ''; place.value = ''; mood.value = ''; attached = []; pending.clear();
         when.value = toLocalInput();
         if (filter !== 'all' && filter !== groupKey(ymd(entry.datetime))) filter = 'all';
         toast(added.length ? `記録しました（写真・動画 ${added.length} 件はアルバムにも追加）` : '記録しました');
@@ -339,7 +383,57 @@ export default {
     // ---- タイムライン ----
     const chips = h('div.jn-chips', { role: 'tablist', 'aria-label': '日で絞り込み' });
     const timeline = h('div.jn-timeline');
-    root.append(composer, chips, timeline);
+    const suggBox = h('section.jn-sugg', { 'aria-label': '写真から記録を書く', hidden: true });
+    root.append(composer, suggBox, chips, timeline);
+
+    // ---- 写真からの提案 ----
+    let suggestions = [];
+    let suggAll = false;
+    const dismissed = loadDismissed(tripId);
+
+    /** 提案を記録欄に反映（保存はしない） */
+    function useSuggestion(sg) {
+      setAttached(sg.items.slice());
+      when.value = toLocalInput(sg.start);
+      composer.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      text.focus({ preventScroll: true });
+    }
+    function dismissSuggestion(sg) {
+      dismissed.add(sg.key);
+      saveDismissed(tripId, dismissed);
+      suggestions = suggestions.filter((x) => x !== sg);
+      renderSuggestions();
+    }
+    function suggCard(sg) {
+      const shown = sg.items.slice(0, 4);
+      const rest = sg.items.length - shown.length;
+      return h('article.card.jn-sugg-card',
+        h('div.jn-sugg-head',
+          h('div.jn-sugg-text',
+            h('strong', `${fmtDate(ymd(sg.start))} ${hhmm(sg.start)}〜 の写真 ${sg.items.length}枚`),
+            h('span.muted', 'この時間の記録を書きませんか？')),
+          h('button.icon-btn.jn-sugg-x', { type: 'button', 'aria-label': 'この提案を閉じる', title: '閉じる', onclick: () => dismissSuggestion(sg) }, icon('close', 16)),
+        ),
+        h('div.jn-sugg-row',
+          h('div.jn-sugg-thumbs',
+            shown.map((m) => h('img', { src: mediaURL(m, 'thumb'), alt: '', loading: 'lazy', decoding: 'async' })),
+            rest > 0 ? h('span.jn-sugg-more', `+${rest}`) : null),
+          h('button.btn.small.jn-sugg-use', { type: 'button', onclick: () => useSuggestion(sg) }, icon('edit', 14), '記録にする'),
+        ),
+      );
+    }
+    function renderSuggestions() {
+      // 記録欄に添付中の写真を含むまとまりは出さない
+      const inUse = new Set(attached.map((m) => m.id));
+      const list = suggestions.filter((sg) => !sg.items.some((m) => inUse.has(m.id)));
+      const vis = suggAll ? list : list.slice(0, SUGGEST_MAX);
+      const more = list.length - vis.length;
+      suggBox.replaceChildren(
+        ...vis.map(suggCard),
+        more > 0 ? h('button.jn-sugg-morebtn', { type: 'button', onclick: () => { suggAll = true; renderSuggestions(); } }, `ほか ${more}件`) : null,
+      );
+      suggBox.hidden = !vis.length;
+    }
 
     // 旅程の前後は「出発前」「帰ったあと」にまとめる
     const first = days[0] || null;
@@ -360,6 +454,11 @@ export default {
       const [entries, media] = await Promise.all([db.byTrip('entries', tripId), db.byTrip('media', tripId)]);
       if (!alive || token !== renderToken) return;
       const mediaById = new Map(media.map((m) => [m.id, m]));
+      suggestions = clusterSuggestions(media, entries, dismissed);
+      // 削除された写真は記録欄からも外す
+      if (attached.some((m) => !mediaById.has(m.id))) attached = attached.filter((m) => mediaById.has(m.id));
+      drawPreviews();
+      renderSuggestions();
       entries.sort((a, b) => (a.datetime || '').localeCompare(b.datetime || ''));
 
       const groups = new Map();
@@ -382,10 +481,14 @@ export default {
       chips.hidden = !entries.length;
 
       if (!entries.length) {
+        const firstSugg = suggestions[0];
         timeline.replaceChildren(empty('journal', 'まだ記録がありません',
-          '旅の途中の「いま」を残しましょう。添付した写真・動画はアルバムにも追加されます。',
-          h('button.btn', { type: 'button', onclick: () => { composer.scrollIntoView({ block: 'center', behavior: 'smooth' }); text.focus({ preventScroll: true }); } },
-            icon('edit', 16), '最初の記録を書く')));
+          firstSugg ? 'アルバムの写真から、その時間の記録を書きはじめられます。'
+            : '旅の途中の「いま」を残しましょう。添付した写真・動画はアルバムにも追加されます。',
+          firstSugg
+            ? h('button.btn', { type: 'button', onclick: () => useSuggestion(firstSugg) }, icon('album', 16), '写真から記録を書く')
+            : h('button.btn', { type: 'button', onclick: () => { composer.scrollIntoView({ block: 'center', behavior: 'smooth' }); text.focus({ preventScroll: true }); } },
+              icon('edit', 16), '最初の記録を書く')));
         return;
       }
 

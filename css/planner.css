@@ -37,6 +37,14 @@
 .pl-head-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .pl-summary { font-size: 13px; }
 .view-plan .section-head .btn[hidden] { display: none; }
+.pl-head-tools { justify-content: flex-end; }
+.pl-share-btn { min-height: 44px; }
+
+/* ---- その日のルート（Google マップ） ---- */
+.pl-route { display: flex; align-items: center; flex-wrap: wrap; gap: 0 12px; padding: 4px 16px 8px; border-top: 1px dashed var(--border); }
+.pl-route-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--sky-text); font-weight: 800; font-size: 14px; }
+.pl-route-link:hover { text-decoration: underline; }
+.pl-route .hint { font-size: 12px; }
 
 /* ---- 日 ---- */
 .pl-days { display: flex; flex-direction: column; gap: 16px; }

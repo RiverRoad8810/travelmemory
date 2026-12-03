@@ -34,6 +34,34 @@ export async function saveOrShare(blob, name, { title = name } = {}) {
   return true;
 }
 
+/**
+ * 画像などを「送る」。共有シート（LINE・メール・AirDrop など）を優先し、使えなければ保存にフォールバック。
+ * - アプリ: saveOrShare と同じ（共有メニュー）
+ * - ブラウザ: Web Share API（iPhone Safari / Android Chrome）→ 非対応ならダウンロード
+ * 戻り値: 'shared' | 'saved' | 'cancelled'
+ */
+export async function shareFile(blob, name, { title = name, text } = {}) {
+  if (isNative()) { await saveOrShare(blob, name, { title }); return 'shared'; }
+  const file = new File([blob], name, { type: blob.type });
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title, text }); return 'shared'; }
+    catch (e) { if (e?.name === 'AbortError') return 'cancelled'; /* それ以外は保存へ */ }
+  }
+  await saveOrShare(blob, name, { title });
+  return 'saved';
+}
+
+/** テキストをクリップボードへ（失敗時は false） */
+export async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* 非対応・権限なし */ }
+  try {
+    const ta = Object.assign(document.createElement('textarea'), { value: text });
+    ta.style.cssText = 'position:fixed;opacity:0';
+    document.body.append(ta); ta.select();
+    const ok = document.execCommand('copy'); ta.remove(); return ok;
+  } catch { return false; }
+}
+
 // 大きなファイル（動画・バックアップ）でもメモリを使いすぎないよう、3MB ずつ base64 で追記する
 const CHUNK = 3 * 1024 * 1024; // 3 の倍数にして base64 の区切りをそろえる
 async function writeBlob(Filesystem, path, blob) {
