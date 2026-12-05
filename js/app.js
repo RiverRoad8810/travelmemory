@@ -20,6 +20,7 @@ import { renderAlbum, renderPlace } from './views/gallery.js';
 import { renderMap } from './views/map.js';
 import { renderSettings, applyTheme } from './views/settings.js';
 import { adsOnRoute } from './ads.js';
+import { homeShotCard } from './views/journal/home-shot.js';
 
 /**
  * ビューモジュールの契約:
@@ -153,7 +154,9 @@ async function renderHome() {
       h('h1', catchLines(tr('旅を、計画する。楽しむ。残す。'))),
       h('p', tr('大切な旅の記憶を、未来のあなたへ。'))));
   const card = focus ? await nextCard(focus, !!ongoing) : null;
-  const cta = h('button.btn.primary.home-cta', { onclick: () => editTrip() }, icon('plus', 18), tr('新しい旅を記録する'));
+  // 旅行中はホームから「撮る」（主ボタン）。新しい旅のボタンは控えめにする
+  const shot = homeShotCard(trips.filter((t) => phase(t) === 'ongoing'));
+  const cta = h('button.btn.home-cta' + (shot ? '' : '.primary'), { onclick: () => editTrip() }, icon('plus', 18), tr('新しい旅を記録する'));
   const welcome = await welcomeBackCard(trips);
   const safety = await safetyCards(trips, phase, daysUntil);
   const recent = trips.length
@@ -174,7 +177,7 @@ async function renderHome() {
         h('a.home-tile', { href: '#/map' },
           h('span.home-tile-ic', icon('map', 22)), h('strong', tr('地図')), h('small', tr('訪れた場所を地図で振り返る')))))
     : null;
-  app.append(pageBar({ home: true }), h('main.page.home', hero, card, cta, welcome, safety, ongoing ? await todayCard(ongoing) : null, recent, explore));
+  app.append(pageBar({ home: true }), h('main.page.home', hero, card, shot, cta, welcome, safety, ongoing ? await todayCard(ongoing) : null, recent, explore));
 }
 
 /** 次の旅（旅行中ならその旅）のカード: あと n 日・予定・写真・予算 */

@@ -178,4 +178,11 @@ export default {
   "{n} 件を記録しました": (v) => `${v.n} ${v.n === 1 ? 'record' : 'records'} saved`,
   "「撮る」で、旅の途中の「いま」を 1 枚残しましょう。写真はアルバムにも入ります。": "Tap \"Take photo\" to save a moment from your trip. Photos are added to the album too.",
   "コメントを書く": "Add a comment",
+  // ---- ホームの「撮る」（v0.15.1） ----
+  "どの旅に入れますか？": "Which trip should this go to?",
+  "「{title}」に記録しました": "Saved to “{title}”",
+  "記録を見る": "View journal",
+  "いまを撮る": "Capture the moment",
+  "撮った写真は「{title}」の記録に入ります。コメントは後から書けます。": "Photos you take go into the “{title}” journal. You can add comments later.",
+  "撮ったあとに、どの旅の記録に入れるか選べます。": "After taking a photo, you can choose which trip it goes to.",
 };

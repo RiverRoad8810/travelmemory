@@ -15,6 +15,16 @@
 }
 .jn-composer[hidden] { display: none; }
 
+/* ---- ホームの「撮る」（旅行中だけ。js/views/journal/home-shot.js） ---- */
+.jn-hs { display: flex; flex-direction: column; gap: 8px; margin: 14px 0 4px; }
+.jn-hs-shoot { justify-content: center; min-height: 56px; font-size: 17px; }
+.jn-hs-tip { font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.jn-hs-status:empty { display: none; }
+.jn-hs-status { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px; color: var(--accent); }
+.jn-hs-status a { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; color: var(--accent); font-weight: 700; }
+.jn-hs-choices { display: flex; flex-direction: column; gap: 8px; }
+.jn-hs-choices .btn { justify-content: center; }
+
 /* ---- コンポーザー ---- */
 .jn-composer { position: relative; display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; }
 .jn-composer .jn-text { border: none; background: transparent; padding: 4px 2px; font-size: 16px; min-height: 72px; resize: vertical; }
