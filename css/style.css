@@ -106,6 +106,8 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .trip-title { flex: 1; min-width: 0; }
 .trip-title h2 { font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .trip-title small { display: block; font-size: 12px; letter-spacing: .03em; }
+/* 旅行の中の上部バーは 2 行（旅の名前＋日程）で高いので、タブが下に潜り込まないよう高さを合わせる */
+body.in-trip { --topbar-h: 66px; --sticky-offset: 117px; }
 .tabs { position: sticky; top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px)); z-index: 19; display: flex; gap: 4px; padding: 0 12px; overflow-x: auto;
   background: var(--chrome-bg); border-bottom: 1px solid color-mix(in srgb, var(--gold) 25%, transparent); scrollbar-width: none; }
 .tab { display: flex; align-items: center; gap: 8px; padding: 12px 16px 11px; color: var(--chrome-muted); font-weight: 500; font-size: 14px; letter-spacing: .04em; white-space: nowrap; border-bottom: 2px solid transparent; }
@@ -233,7 +235,7 @@ textarea { resize: vertical; }
   .topbar .btn.primary { padding: 8px 14px; }
   body { --nav-space: calc(64px + env(safe-area-inset-bottom, 0px)); }
   body.in-trip { --sticky-offset: calc(var(--topbar-h) + 56px + env(safe-area-inset-top, 0px)); }
-  /* 旅の中のタブ: 上部バーの下に 5 つ並べる（下はアプリ全体のメニュー） */
+  /* 旅の中のタブ: 上部バーの下に 5 つ並べる（旅行の中では全体の下メニューは出さない） */
   .tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; padding: 0 4px; }
   .tab { position: relative; flex-direction: column; justify-content: center; gap: 2px; min-height: 56px; padding: 6px 2px 5px; font-size: 11px; line-height: 1.2; letter-spacing: .02em; }
   .tab .tab-ic .icon { width: 20px; height: 20px; }
@@ -255,6 +257,8 @@ textarea { resize: vertical; }
 /* ================= アプリ全体の下メニュー・上部バー ================= */
 body { --nav-space: 88px; }
 .page { padding-bottom: calc(32px + var(--nav-space)); }
+/* 旅行の中は全体の下メニューを出さないので、下の余白は不要 */
+body.in-trip { --nav-space: 0px; }
 .page-bar .brand { flex: 1; display: inline-flex; flex-direction: column; align-items: flex-start; gap: 0; line-height: 1.15; }
 .brand-name { font-family: var(--serif); font-size: 22px; color: var(--gold-2); letter-spacing: .03em; }
 .brand-sub { font-family: var(--font); font-size: 10px; font-weight: 500; letter-spacing: .32em; color: var(--chrome-muted); padding-left: 2px; }

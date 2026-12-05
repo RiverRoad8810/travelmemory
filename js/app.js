@@ -94,7 +94,8 @@ async function route() {
     app.append(h('div.page', h('p.error', tr('エラーが発生しました: {msg}', { msg: e.message }))));
   }
   const active = { trip: 'trips', place: 'album', about: 'settings' }[top] || (GNAV.some((n) => n.id === top) ? top : 'home');
-  app.append(gnav(active));
+  // 旅行の中では旅のタブ（計画・お金・記録・アルバム・作品）だけを出し、全体の下メニューは出さない
+  if (top !== 'trip') app.append(gnav(active));
 }
 
 // ---------------- 旅行一覧 ----------------
@@ -477,7 +478,8 @@ async function renderTrip(tripId, tab, sub) {
   }));
 
   const root = h('main.page.view-' + view.id);
-  app.append(header, view.id === 'plan' && !sub ? await tripHero(trip, days) : null, tabs, root);
+  // タブは常に上部バーのすぐ下に置く（計画の画面だけヒーローの下になってタブが動いて見えないように）
+  app.append(header, tabs, view.id === 'plan' && !sub ? await tripHero(trip, days) : null, root);
 
   const ctx = {
     trip, tripId, sub, navigate,
