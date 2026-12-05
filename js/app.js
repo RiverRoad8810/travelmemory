@@ -500,8 +500,9 @@ async function tripHero(trip, days) {
   const media = await db.byTrip('media', trip.id);
   const cover = media.find((m) => m.id === trip.coverMediaId) || media.find((m) => m.type === 'image');
   const fact = (ic, label, value) => h('div.trip-fact', icon(ic, 20), h('small', label), h('b', value));
-  return h('section.trip-hero',
-    h('div.trip-hero-img' + (cover ? '' : '.placeholder'), cover ? { style: { backgroundImage: `url(${mediaURL(cover, 'full')})` } } : {}),
+  return h('section.trip-hero' + (cover ? '' : '.no-img'),
+    // 写真がない旅では大きな空の枠を出さない（写真を追加すると表示される）
+    cover ? h('div.trip-hero-img', { style: { backgroundImage: `url(${mediaURL(cover, 'full')})` } }) : null,
     h('div.trip-hero-body',
       h('h1', trip.title),
       h('p.trip-hero-meta',

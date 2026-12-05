@@ -313,8 +313,7 @@ body.has-ad .page.home { padding-bottom: calc(var(--ad-space, 0px) + 22px + env(
 
 /* ================= 旅行詳細（計画タブの上） ================= */
 .trip-hero { max-width: 1100px; margin: 0 auto; }
-.trip-hero-img { aspect-ratio: 16 / 9; max-height: 300px; width: 100%; background: center/cover no-repeat var(--chrome-bg); }
-.trip-hero-img.placeholder { background-image: radial-gradient(120% 90% at 85% 0%, #3d5a48 0%, #1f3a2e 60%, #132219 100%); }
+.trip-hero-img { aspect-ratio: 2 / 1; max-height: 200px; width: 100%; background: center/cover no-repeat var(--chrome-bg); }
 .trip-hero-body { display: flex; flex-direction: column; gap: 8px; padding: 18px 16px 16px; }
 .trip-hero-body h1 { font-size: 28px; letter-spacing: .06em; }
 .trip-hero-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--muted); }
@@ -328,7 +327,8 @@ body.has-ad .page.home { padding-bottom: calc(var(--ad-space, 0px) + 22px + env(
 .trip-hero-notes { font-size: 13px; color: var(--muted); }
 @media (min-width: 761px) {
   .trip-hero { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; align-items: center; padding: 20px 16px 4px; }
-  .trip-hero-img { border-radius: 18px; max-height: none; box-shadow: var(--shadow-pop); }
+  .trip-hero.no-img { grid-template-columns: minmax(0, 1fr); }
+  .trip-hero-img { aspect-ratio: 16 / 9; border-radius: 18px; max-height: none; box-shadow: var(--shadow-pop); }
   .trip-hero-body { padding: 0; }
 }
 @media (max-width: 760px) {
