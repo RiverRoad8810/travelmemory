@@ -40,24 +40,13 @@ const NAV = [
   { id: 'album', title: 'アルバム', icon: 'album' }, // i18n-ok
   { id: 'works', title: '作品', icon: 'works', also: ['book', 'slideshow', 'vlog'] }, // i18n-ok
 ];
-/** アプリ全体の下メニュー（5つ）。旅の中では「旅行」、場所の写真では「アルバム」を選択状態にする */
-// 動的キー（辞書 common に登録）: ホーム, 旅行, アルバム, 地図, 設定
-const GNAV = [
-  { id: 'home', href: '#/', title: 'ホーム', icon: 'home' }, // i18n-ok
-  { id: 'trips', href: '#/trips', title: '旅行', icon: 'suitcase' }, // i18n-ok
-  { id: 'album', href: '#/album', title: 'アルバム', icon: 'album' }, // i18n-ok
-  { id: 'map', href: '#/map', title: '地図', icon: 'map' }, // i18n-ok
-  { id: 'settings', href: '#/settings', title: '設定', icon: 'settings' }, // i18n-ok
-];
-function gnav(active) {
-  return h('nav.gnav', { 'aria-label': tr('メインメニュー') }, GNAV.map((n) => h('a.gnav-item' + (n.id === active ? '.active' : ''),
-    { href: n.href, 'aria-current': n.id === active ? 'page' : null }, h('span.gnav-ic', icon(n.icon, 22)), h('span.gnav-label', tr(n.title)))));
-}
-/** アプリ全体の上部バー（ロゴと愛称）。back を渡すと戻るボタンを付ける */
-function pageBar({ back } = {}) {
+/** アプリ全体の上部バー（ロゴと愛称）。下のメニューは無いので、ホームでは右上に設定（歯車）、
+ *  ほかの画面では左に戻るボタン（既定はホームへ）を付ける */
+function pageBar({ back = '#/', home = false } = {}) {
   return h('header.topbar.page-bar',
-    back ? h('a.icon-btn', { href: back, 'aria-label': tr('戻る'), onclick: (e) => { if (history.length > 1) { e.preventDefault(); history.back(); } } }, icon('back')) : null,
-    h('a.brand', { href: '#/' }, h('span.brand-name', 'TravelMemory'), h('span.brand-sub', tr('トラメモ'))));
+    home ? null : h('a.icon-btn', { href: back, 'aria-label': tr('戻る'), onclick: (e) => { if (history.length > 1) { e.preventDefault(); history.back(); } } }, icon('back')),
+    h('a.brand', { href: '#/' }, h('span.brand-name', 'TravelMemory'), h('span.brand-sub', tr('トラメモ'))),
+    home ? h('a.icon-btn.page-bar-gear', { href: '#/settings', 'aria-label': tr('設定'), title: tr('設定') }, icon('settings', 22)) : null);
 }
 /** 「**太字**」を含む訳文を strong 付きのノード列にする（文を断片に分けずに訳すため） */
 const rich = (s) => String(s).split('**').map((part, i) => (i % 2 ? h('strong', part) : part));
@@ -93,9 +82,6 @@ async function route() {
     console.error(e);
     app.append(h('div.page', h('p.error', tr('エラーが発生しました: {msg}', { msg: e.message }))));
   }
-  const active = { trip: 'trips', place: 'album', about: 'settings' }[top] || (GNAV.some((n) => n.id === top) ? top : 'home');
-  // 旅行の中では旅のタブ（計画・お金・記録・アルバム・作品）だけを出し、全体の下メニューは出さない
-  if (top !== 'trip') app.append(gnav(active));
 }
 
 // ---------------- 旅行一覧 ----------------
@@ -174,7 +160,18 @@ async function renderHome() {
       h('div.trip-rows', trips.slice(0, 3).map((t) => tripRow(t, coverOf(t)))))
     : h('div.home-empty', h('p.muted', tr('最初の旅を作って、計画を立てましょう。')),
       h('button.btn', { onclick: async () => { await addSample(); route(); } }, tr('サンプルの旅を見る')));
-  app.append(pageBar(), h('main.page.home', hero, card, cta, welcome, safety, ongoing ? await todayCard(ongoing) : null, recent));
+  // アルバム・地図への入口（下のメニューの代わり）
+  const albumPhoto = heroTrip ? coverOf(heroTrip) : null;
+  const explore = trips.length
+    ? h('section.home-explore',
+      h('div.home-head', h('div', h('span.eyebrow', 'Explore'), h('h2', tr('思い出をひらく')))), // i18n-ok（英字の飾り見出し）
+      h('div.home-explore-grid',
+        h('a.home-tile.photo', albumPhoto ? { href: '#/album', style: { backgroundImage: `url(${mediaURL(albumPhoto, 'thumb')})` } } : { href: '#/album' },
+          h('span.home-tile-ic', icon('album', 22)), h('strong', tr('写真アルバム')), h('small', tr('旅の思い出を、写真とともに。'))),
+        h('a.home-tile', { href: '#/map' },
+          h('span.home-tile-ic', icon('map', 22)), h('strong', tr('地図')), h('small', tr('訪れた場所を地図で振り返る')))))
+    : null;
+  app.append(pageBar({ home: true }), h('main.page.home', hero, card, cta, welcome, safety, ongoing ? await todayCard(ongoing) : null, recent, explore));
 }
 
 /** 次の旅（旅行中ならその旅）のカード: あと n 日・予定・写真・予算 */

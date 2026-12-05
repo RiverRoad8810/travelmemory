@@ -322,4 +322,5 @@ export default {
   "データの保存場所": "Where data is stored",
   "この端末のみ": "This device only",
   "利用規約・プライバシー": "Terms & privacy",
+  "思い出をひらく": "Revisit your memories",
 };
