@@ -5,8 +5,8 @@ import { isNative } from './native.js';
 import { t, lang, locale } from './i18n.js';
 
 // ▼ 公開前に必ず設定してください（空のままだと「未設定」と表示されます）
-const OPERATOR = '';        // 運営者名（個人名・屋号など）
-const CONTACT = '';         // 問い合わせ先（メールアドレスやフォームの URL）
+const OPERATOR = 'RiverRoad';      // 運営者名（個人名・屋号など）
+const CONTACT = 'travelmemory.support@gmail.com';      // 問い合わせ先（メールアドレスやフォームの URL）
 const POLICY_DATE = '2026-12-06'; // 制定日・改定日（表示は言語に合わせて整形）
 
 const unset = (v) => v || t('（公開前に設定してください）');
@@ -95,7 +95,8 @@ async function renderStorage(box) {
 
 const mb = (b) => (b == null ? t('不明') : b > 1073741824 ? `${(b / 1073741824).toFixed(1)} GB` : `${(b / 1048576).toFixed(1)} MB`);
 
-function policy() {
+/** プライバシーポリシー本文（privacy.html の公開ページでも使う） */
+export function policy() {
   return h('div.about-legal',
     transNote(),
     h('p', t('{operator}（以下「運営者」）は、TravelMemory（以下「本アプリ」）における利用者の情報の取り扱いを次のとおり定めます。', { operator: unset(OPERATOR) })),
@@ -128,7 +129,8 @@ function policy() {
   );
 }
 
-function terms() {
+/** 利用規約本文（privacy.html の公開ページでも使う） */
+export function terms() {
   return h('div.about-legal',
     transNote(),
     h('p', t('本規約は、本アプリの利用条件を定めるものです。本アプリを利用した時点で、本規約に同意したものとみなします。')),
