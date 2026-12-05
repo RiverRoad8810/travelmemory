@@ -77,8 +77,9 @@ export async function stayCard(trip, plans, onHide) {
   const L = links(area, trip.startDate, trip.endDate, nights, adults);
   const cover = trip.coverMediaId ? await db.get('media', trip.coverMediaId) : null;
 
+  // main: 楽天トラベル（アフィリエイト）。広告なのはこれだけなので、PR の表示もここに付ける
   const option = (name, desc, href, main) => h('div.sy-opt',
-    h('div.sy-opt-text', h('strong', name), h('small', desc)),
+    h('div.sy-opt-text', h('strong', name, main ? h('span.sy-pr', { title: t('広告（アフィリエイトリンク）') }, 'PR') : null), h('small', desc)), // i18n-ok（広告表示の記号）
     h('a.sy-btn' + (main ? '.main' : ''), {
       href: typeof href === 'function' ? '#' : href, target: '_blank', rel: 'noopener noreferrer sponsored',
       // じゃらんは押したときに URL を作る（Shift_JIS 変換表を必要なときだけ作るため）
@@ -86,7 +87,7 @@ export async function stayCard(trip, plans, onHide) {
     }, t('{name}で探す', { name }), icon('external', 16)));
 
   return h('section.sy-card', { 'aria-label': t('宿泊先を探す') },
-    h('div.sy-head', h('h2', t('宿泊先を探す')), h('span.sy-pr', 'PR')), // i18n-ok（広告表示の記号）
+    h('div.sy-head', h('h2', t('宿泊先を探す'))),
     h('div.sy-photo' + (cover && cover.type === 'image' ? '' : '.empty'),
       cover && cover.type === 'image' ? { style: { backgroundImage: `url(${mediaURL(cover, 'thumb')})` } } : {},
       cover && cover.type === 'image' ? null : icon('bed', 34),
@@ -98,7 +99,7 @@ export async function stayCard(trip, plans, onHide) {
       option(t('楽天トラベル'), t('国内ホテル・旅館を探す'), L.rakuten, true),
       option(t('じゃらん'), t('温泉旅館・国内宿泊を探す'), L.jalan),
       option('Booking.com', t('海外ホテル・宿泊施設を探す'), L.booking)), // i18n-ok（サービス名）
-    h('p.sy-note', t('楽天トラベルのリンクは広告（アフィリエイトリンク）です。予約されると運営者に報酬が支払われる場合があります。予約・支払いは各サイトで行います。')),
+    h('p.sy-note', t('予約・支払いは各サイトで行います。')),
     h('button.sy-hide', { type: 'button', onclick: () => {
       const s = hiddenTrips(); s.add(trip.id);
       try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...s])); } catch { /* noop */ }

@@ -331,7 +331,8 @@ export default {
   "じゃらん": "Jalan",
   "温泉旅館・国内宿泊を探す": "Hot-spring inns & stays in Japan",
   "海外ホテル・宿泊施設を探す": "Hotels & stays worldwide",
-  "楽天トラベルのリンクは広告（アフィリエイトリンク）です。予約されると運営者に報酬が支払われる場合があります。予約・支払いは各サイトで行います。": "The Rakuten Travel link is an advertisement (affiliate link). The operator may receive a commission if you book. Booking and payment happen on each site.",
+  "予約・支払いは各サイトで行います。": "Bookings and payments are made on each site.",
+  "広告（アフィリエイトリンク）": "Ad (affiliate link)",
   "宿はもう決まっている": "I already have a place to stay",
   // ---- アプリ版の広告（v0.14） ----
   "広告": "Ad",

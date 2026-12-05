@@ -15,7 +15,7 @@
 .sy-opts { display: flex; flex-direction: column; gap: 10px; }
 .sy-opt { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg); }
 .sy-opt-text { display: flex; flex-direction: column; gap: 2px; }
-.sy-opt-text strong { font-size: 16px; letter-spacing: .04em; }
+.sy-opt-text strong { display: flex; align-items: center; gap: 8px; font-size: 16px; letter-spacing: .04em; }
 .sy-opt-text small { font-size: 12px; color: var(--muted); }
 .sy-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 16px; border-radius: 999px;
   border: 1px solid var(--ink-line); background: transparent; color: var(--text); font-size: 14px; font-weight: 700; letter-spacing: .04em; text-align: center; }
