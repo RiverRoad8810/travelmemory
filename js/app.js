@@ -19,6 +19,7 @@ import vlog from './views/vlog.js';
 import { renderAlbum, renderPlace } from './views/gallery.js';
 import { renderMap } from './views/map.js';
 import { renderSettings, applyTheme } from './views/settings.js';
+import { adsOnRoute } from './ads.js';
 
 /**
  * ビューモジュールの契約:
@@ -82,6 +83,8 @@ async function route() {
     console.error(e);
     app.append(h('div.page', h('p.error', tr('エラーが発生しました: {msg}', { msg: e.message }))));
   }
+  // アプリ版の広告（ホームだけ画面の下にバナー）。ブラウザでは何もしない。失敗してもアプリは止めない
+  adsOnRoute(top).catch(() => {});
 }
 
 // ---------------- 旅行一覧 ----------------

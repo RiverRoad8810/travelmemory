@@ -259,6 +259,12 @@ textarea { resize: vertical; }
 .brand-sub { font-family: var(--font); font-size: 10px; font-weight: 500; letter-spacing: .32em; color: var(--chrome-muted); padding-left: 2px; }
 .page-bar .icon-btn { margin-left: -8px; }
 .page-bar .page-bar-gear { margin: 0 -8px 0 0; color: var(--gold-2); }
+/* アプリ版の広告バナー（画面の下に重なる）の高さぶん、ホームの下に余白を空ける。--ad-space は js/ads.js が入れる */
+body.has-ad .page.home { padding-bottom: calc(var(--ad-space, 0px) + 22px + env(safe-area-inset-bottom, 0px) + 40px); }
+/* バナーの後ろに敷く帯: 上に小さく「広告」、バナーの下（ジェスチャーバーの上）まで背景で埋める */
+.ad-dock { position: fixed; z-index: 45; left: 0; right: 0; bottom: 0; height: calc(var(--ad-space, 0px) + 22px + env(safe-area-inset-bottom, 0px));
+  background: var(--chrome-bg); border-top: 1px solid color-mix(in srgb, var(--gold) 35%, transparent); }
+.ad-dock-label { display: block; height: 22px; padding: 0 12px; font-size: 10px; font-weight: 700; line-height: 22px; letter-spacing: .14em; color: var(--chrome-muted); }
 
 /* ================= ホーム ================= */
 .home-hero { position: relative; isolation: isolate; display: flex; flex-direction: column; min-height: min(62vh, 560px); padding: 34px 26px 120px; border-radius: 20px; overflow: hidden;

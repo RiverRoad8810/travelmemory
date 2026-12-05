@@ -2,9 +2,10 @@
 //   #/settings
 import { db, mediaURL } from '../db.js';
 import { t, lang, LANGS } from '../i18n.js';
-import { h, icon } from '../ui.js';
+import { h, icon, toast } from '../ui.js';
 import { APP_VERSION } from '../pwa.js';
 import { STAY_KEY, staySuggestOn } from './stay.js';
+import { adsActive, showAdPrivacyOptions } from '../ads.js';
 
 const THEME_KEY = 'tm-theme';
 /** 保存したテーマ（'' = 端末に合わせる / 'light' / 'dark'）を画面に当てる。起動時にも呼ぶ */
@@ -64,6 +65,12 @@ export async function renderSettings(app, { bar, backupTrips, restoreFromFile, c
     h('section.st-list',
       p('info', t('このアプリについて'), APP_VERSION),
       p('shield', t('利用規約・プライバシー'), null),
+      // アプリ版で広告を出しているときだけ（EEA などでは同意の変更画面、ほかの地域では端末の設定を案内）
+      adsActive() ? row('shield', t('広告のプライバシー設定'), null, async () => {
+        const r = await showAdPrivacyOptions();
+        if (r === 'not-required') toast(t('広告 ID は端末の設定（「設定」→「Google」→「広告」）で削除・リセットできます。'), 5000);
+        else if (r === 'error') toast(t('広告の設定を開けませんでした。通信状態を確認してください'), 4000);
+      }) : null,
     ),
     h('p.st-foot.muted', 'TravelMemory · ', t('旅を、計画する。楽しむ。残す。')),
   );

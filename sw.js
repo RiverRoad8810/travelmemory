@@ -1,10 +1,10 @@
 // Service Worker: アプリ本体をキャッシュしてオフラインでも起動できるようにする。
 // 方針: ネットワーク優先（常に最新）→ 失敗したらキャッシュ。ファイルを追加したら SHELL と VERSION を更新する。
-const VERSION = 'tm-v0.13.0';
+const VERSION = 'tm-v0.14.0';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'css/style.css', 'css/planner.css', 'css/money.css', 'css/journal.css', 'css/album.css', 'css/works.css', 'css/book.css', 'css/slideshow.css', 'css/vlog.css', 'css/gallery.css', 'css/map.css', 'css/settings.css', 'css/stay.css',
-  'js/app.js', 'js/db.js', 'js/ui.js', 'js/exif.js', 'js/backup.js', 'js/sample.js', 'js/about.js', 'js/pwa.js', 'js/native.js',
+  'js/app.js', 'js/db.js', 'js/ui.js', 'js/exif.js', 'js/backup.js', 'js/sample.js', 'js/about.js', 'js/pwa.js', 'js/native.js', 'js/ads.js', 'js/ads-config.js',
   'js/i18n.js',
   'js/locales/en/common.js', 'js/locales/en/plan.js', 'js/locales/en/journal.js', 'js/locales/en/works.js', 'js/locales/en/movie.js',
   'js/locales/zh-Hant/common.js', 'js/locales/zh-Hant/plan.js', 'js/locales/zh-Hant/journal.js', 'js/locales/zh-Hant/works.js', 'js/locales/zh-Hant/movie.js',

@@ -1,6 +1,6 @@
 // ネイティブアプリ（Capacitor）対応。ブラウザでは何もせず従来どおり動く。
 // バンドラを使わないため、ネイティブ側が注入する window.Capacitor.Plugins を直接使う。
-//   使用プラグイン: @capacitor/app, @capacitor/filesystem, @capacitor/share
+//   使用プラグイン: @capacitor/app, @capacitor/filesystem, @capacitor/share（広告の @capacitor-community/admob は js/ads.js で使う）
 
 import { t } from './i18n.js';
 
