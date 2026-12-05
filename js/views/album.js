@@ -175,14 +175,15 @@ export default {
     }
 
     function dayLabel(key) {
-      if (key === 'unknown') return { title: tr('日時不明'), note: null };
+      if (key === 'unknown') return { title: tr('日時不明'), note: null, tag: null };
       const i = days.indexOf(key);
-      if (i >= 0) return { title: tr('{n}日目 {date}', { n: i + 1, date: fmtDate(key) }), note: null };
+      // 旅程内の日は参考のフォトブックのように枠付きの「DAY n」＋明朝の日付
+      if (i >= 0) return { title: fmtDate(key), note: null, tag: `DAY ${i + 1}`, label: tr('{n}日目 {date}', { n: i + 1, date: fmtDate(key) }) }; // i18n-ok
       const thisYear = (days[0] || ymd()).slice(0, 4);
       const title = key.slice(0, 4) !== thisYear ? FULL_DATE.format(new Date(key + 'T00:00:00')) : fmtDate(key);
       let note = null;
       if (days.length) note = key < days[0] ? tr('旅行前') : tr('旅行後');
-      return { title, note };
+      return { title, note, tag: null };
     }
 
     // ---------- データ読み込み ----------
@@ -212,6 +213,7 @@ export default {
       const size = S.all.reduce((s, m) => s + (m.blob?.size || 0), 0);
       head.replaceChildren(
         h('div.album-title',
+          h('p.eyebrow', { 'aria-hidden': 'true' }, 'Photo Album'), // i18n-ok
           h('h2', tr('アルバム')),
           h('p.album-stats.muted', S.loaded ? tr('写真 {p}枚・動画 {v}本・合計 {size}', { p: photos, v: videos, size: fmtBytes(size) }) : tr('読み込み中…')),
         ),
@@ -318,13 +320,14 @@ export default {
         g.items.push(m);
       }
       body.replaceChildren(...groups.map((g) => {
-        const { title, note } = dayLabel(g.key);
+        const { title, note, tag, label } = dayLabel(g.key);
         const groupIds = g.items.map((m) => m.id);
         const allSel = groupIds.every((id) => S.selected.has(id));
         return h('section.album-day',
           h('div.album-day-head',
-            h('h3', title),
-            note ? h('span.chip', note) : null,
+            tag ? h('span.frame-label.album-day-tag', { 'aria-hidden': 'true' }, tag) : null,
+            h('h3', label ? { 'aria-label': label } : null, title),
+            note ? h('span.album-day-note', note) : null,
             h('span.album-day-count.muted', tr('{n}件', { n: g.items.length })),
             S.selecting ? h('button.btn.small.album-day-sel', {
               type: 'button',

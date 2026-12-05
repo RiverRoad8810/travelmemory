@@ -269,4 +269,8 @@ export default {
   "キャプション@@動画": "Caption",
   "写真を選ぶ@@1枚": "Choose a photo",
   "ポップ@@テーマ": "Pop",
+  // ホーム（黒×ゴールドのデザイン）
+  "旅の一覧": "Your trips",
+  "旅の思い出を、ずっと大切に。": "Keep your travel memories forever.",
+  "新しい旅を記録する": "Record a new trip",
 };

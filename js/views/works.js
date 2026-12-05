@@ -8,11 +8,21 @@ import { h, icon, modal, toast, confirmDialog, empty, fmtDate } from '../ui.js';
 import { playShow } from './slideshow.js';
 import { t } from '../i18n.js';
 
+// 種類のチップ: 主役の旅アルバムだけゴールド、ほかはモノトーン（アイコンと名前で見分ける）
 const KIND = {
-  book: { label: t('旅アルバム'), chip: 'sun', icon: 'album' },
-  show: { label: t('スライドショー'), chip: 'sky', icon: 'slideshow' },
-  vlog: { label: t('ムービー'), chip: 'accent', icon: 'movie' },
+  book: { label: t('旅アルバム'), chip: '.accent', icon: 'album' },
+  show: { label: t('スライドショー'), chip: '', icon: 'slideshow' },
+  vlog: { label: t('ムービー'), chip: '', icon: 'movie' },
 };
+/** 2025.04.12 – 04.18（表紙の見本用。言語によらない数字の並び） */
+function dotRange(a, b) {
+  const p = (s) => /^(\d{4})-(\d{2})-(\d{2})/.exec(s || '');
+  const x = p(a), y = p(b);
+  if (!x) return '';
+  const full = `${x[1]}.${x[2]}.${x[3]}`;
+  if (!y || b === a) return full;
+  return `${full} – ${y[1] !== x[1] ? `${y[1]}.` : ''}${y[2]}.${y[3]}`;
+}
 
 export default {
   id: 'works',
@@ -95,14 +105,39 @@ export default {
     }
 
     // ---- 描画 ----
-    function choice(href, ic, title, text, primary) {
-      return h('a.wk-choice' + (primary ? '.wk-primary' : ''), { href },
-        h('span.wk-choice-icon', icon(ic, primary ? 28 : 22)),
+    function choice(href, ic, title, text) {
+      return h('a.wk-choice', { href },
+        h('span.wk-choice-icon', icon(ic, 22)),
         h('span.wk-choice-text',
-          primary ? h('span.wk-badge', t('おすすめ')) : null,
           h('strong', title),
           h('span.wk-choice-desc', text)),
         h('span.wk-choice-go', icon('forward', 18)),
+      );
+    }
+
+    /** 主役: 旅アルバム。表紙の写真を本の形で大きく見せ、ゴールドの主ボタン */
+    function hero() {
+      const latest = works.find((w) => w.kind === 'book');
+      const images = media.filter((m) => m.type === 'image');
+      const cover = latest?.cover || media.find((m) => m.id === trip.coverMediaId)
+        || images.find((m) => m.favorite) || images[0] || media[0];
+      const href = `${base}/book`;
+      const dest = trip.destination || trip.title || '';
+      const range = dotRange(trip.startDate, trip.endDate);
+      return h('div.wk-hero',
+        h('a.wk-hero-book', { href, tabindex: '-1', 'aria-hidden': 'true' },
+          cover ? h('img', { src: mediaURL(cover, cover.type === 'image' ? 'full' : 'thumb'), alt: '', loading: 'lazy', decoding: 'async' }) : h('span.wk-hero-ph', icon('album', 36)),
+          h('span.wk-hero-cover-text',
+            h('span.wk-hero-kicker', 'Travel Memory'),
+            h('span.wk-hero-cover-foot',
+              dest ? h('strong.wk-hero-dest', dest) : null,
+              range ? h('small.wk-hero-range', range) : null))),
+        h('div.wk-hero-body',
+          h('span.eyebrow', 'PHOTO BOOK'),
+          h('h3.wk-hero-title', t('旅アルバム')),
+          h('p.wk-hero-desc', t('写真から、おしゃれなアルバムを自動で作ります')),
+          h('a.btn.primary.wk-hero-btn', { href }, icon('album', 18), latest ? t('アルバムを開く') : t('アルバムをつくる'), icon('forward', 16)),
+          h('small.wk-hero-note.muted', t('画像や PDF で保存して、送ったり印刷したりできます'))),
       );
     }
 
@@ -116,8 +151,8 @@ export default {
             h('span.wk-thumb-badge', icon(w.kind === 'show' ? 'play' : w.kind === 'book' ? 'album' : 'edit', 12))),
           h('span.wk-item-text',
             h('span.wk-item-kind',
-              h('span.chip.' + k.chip, icon(k.icon, 12), k.label),
-              w.auto ? h('span.chip.sun', icon('sparkle', 12), t('おまかせ')) : null),
+              h('span.chip' + k.chip, icon(k.icon, 12), k.label),
+              w.auto ? h('span.chip', icon('sparkle', 12), t('おまかせ')) : null),
             h('strong.wk-item-title', w.title),
             h('small.muted', [date, w.countText].filter(Boolean).join(' · '))),
         ),
@@ -138,8 +173,8 @@ export default {
           h('div.wk-head',
             h('h2', t('つくる')),
             h('small.muted', nVid ? t('写真{a}枚・動画{b}本から', { a: nImg, b: nVid }) : t('写真{n}枚から', { n: nImg }))),
+          hero(),
           h('div.wk-choices',
-            choice(`${base}/book`, 'album', t('旅アルバム'), t('写真から、おしゃれなアルバムを自動で作ります'), true),
             choice(`${base}/slideshow/new`, 'slideshow', t('スライドショー'), t('写真を選んで、切り替え効果と BGM で上映')),
             choice(`${base}/vlog/new`, 'vlog', t('自分で編集（動画）'), t('写真と動画を並べて、字幕や BGM を付ける')),
           ),

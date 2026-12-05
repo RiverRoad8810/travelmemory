@@ -1,6 +1,6 @@
 // Service Worker: アプリ本体をキャッシュしてオフラインでも起動できるようにする。
 // 方針: ネットワーク優先（常に最新）→ 失敗したらキャッシュ。ファイルを追加したら SHELL と VERSION を更新する。
-const VERSION = 'tm-v0.9.1';
+const VERSION = 'tm-v0.10.0';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'css/style.css', 'css/planner.css', 'css/money.css', 'css/journal.css', 'css/album.css', 'css/works.css', 'css/book.css', 'css/slideshow.css', 'css/vlog.css',
@@ -14,7 +14,7 @@ const SHELL = [
   'js/views/book/plan.js', 'js/views/book/themes.js', 'js/views/book/render.js', 'js/views/book/pdf.js', 'js/views/slideshow.js',
   'js/views/vlog.js', 'js/views/vlog/engine.js', 'js/views/vlog/export.js', 'js/views/vlog/auto.js', 'js/views/vlog/bgm.js',
   'fonts/MPLUSRounded1c-500.woff2', 'fonts/MPLUSRounded1c-800.woff2',
-  'fonts/ZenOldMincho-600.woff2', 'fonts/ShipporiMincho-500.woff2', 'fonts/ZenKakuGothicNew-500.woff2',
+  'fonts/ZenOldMincho-600.woff2', 'fonts/ShipporiMincho-500.woff2', 'fonts/ZenKakuGothicNew-500.woff2', 'fonts/ZenKakuGothicNew-700.woff2',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/favicon.png', 'icons/apple-touch-icon.png',
 ];
 

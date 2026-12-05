@@ -3,11 +3,11 @@ import { db } from '../db.js';
 import { h, icon, modal, field, formData, confirmDialog, toast, empty, fmtDate, tripDays, ymd, yen } from '../ui.js';
 import { t } from '../i18n.js';
 import {
-  totalJPY, CARD_W, PAL, CARD_CAT, CARD_FOOTER_H, cardFont, cardFontsReady, cardCanvas, popBox, pill, cardIcon, tint,
+  totalJPY, CARD_W, PAL, CARD_FOOTER_H, cardFont, serifFont, cardFontsReady, cardCanvas, panel, hline, frameLabel, cardIcon,
   fitText, wrapText, cardBackdrop, cardDecor, cardFooter, canvasToPNG, safeName, previewShare,
 } from './money.js';
 
-/** カテゴリ定義（slug は CSS 変数 --pl-cat-<slug> に対応）。key は保存値（日本語のまま）で、表示は t(c.key)
+/** カテゴリ定義（slug は .pl-cat-<slug> クラス。色分けはせずアイコンで区別）。key は保存値（日本語のまま）で、表示は t(c.key)
  *  動的キー: '観光' '食事' '移動' '宿泊' '買い物' 'その他'（辞書 locales/<言語>/plan.js に登録済み） */
 const CATS = [
   { key: '観光', slug: 'sight', icon: 'camera' }, // i18n-ok
@@ -18,7 +18,7 @@ const CATS = [
   { key: 'その他', slug: 'other', icon: 'tag' }, // i18n-ok
 ];
 const catOf = (name) => CATS.find((c) => c.key === name) || CATS[CATS.length - 1];
-/** カテゴリ色のタイルに SVG アイコンを載せたもの（.pl-cat-<slug> で --cat を設定） */
+/** カテゴリのアイコン（細い円の中にゴールドの線画） */
 const catTile = (c, cls = '') => h(`span.pl-tile.pl-cat-${c.slug}${cls}`, { 'aria-hidden': 'true' }, icon(c.icon, cls ? 15 : 18));
 
 /** 定番の持ち物（追加した時点の表示言語で保存する） */
@@ -55,10 +55,11 @@ function routeURL(items) {
 const num = (v) => (v == null || v === '' || isNaN(Number(v)) ? 0 : Number(v));
 
 // ================= しおり画像（canvas, 幅 1080px）=================
-// 色は常にライトのデザイン（money.js の PAL / CARD_CAT = style.css・planner.css のライト値）。写真は描かない。
-const SH_P = 56, SH_IW = CARD_W - SH_P * 2;
+// 色は常にアイボリー × ゴールド（money.js の PAL）。写真は描かない。日ごとに、時刻とゴールドの線でつないだ線画アイコンのタイムライン。
+const SH_P = 76, SH_IW = CARD_W - SH_P * 2;
 const SH_MAX_H = 6000; // これを超えそうなら日ごとに分けて複数枚にする
-const SH_BOTTOM = CARD_FOOTER_H + 24;
+const SH_BOTTOM = CARD_FOOTER_H + 28;
+const LABEL_H = 50; // frameLabel の高さ
 
 function shioriDates(trip, days) {
   if (!trip.startDate) return '';
@@ -74,30 +75,30 @@ function shioriDates(trip, days) {
 
 /** 1 ページ目の見出し */
 function shioriHeader(mg, trip, days) {
-  mg.font = cardFont(800, 76);
-  const titleLines = wrapText(mg, trip.title || t('旅'), CARD_W - SH_P - 300, 3);
-  mg.font = cardFont(500, 36);
+  mg.font = serifFont(76);
+  const titleLines = wrapText(mg, trip.title || t('旅'), CARD_W - SH_P - 280, 3);
+  mg.font = cardFont(500, 34);
   const destLines = trip.destination ? wrapText(mg, trip.destination, SH_IW - 56, 2) : [];
   const dates = shioriDates(trip, days);
-  const hgt = 64 + 60 + 36 + titleLines.length * 96 + 12 + destLines.length * 54 + (dates ? 56 : 0) + 44;
+  const hgt = 84 + LABEL_H + 36 + titleLines.length * 96 + 12 + destLines.length * 54 + (dates ? 56 : 0) + 48;
   return {
     h: hgt,
     draw(g, y) {
       cardDecor(g, CARD_W);
-      y += 64;
-      pill(g, t('旅のしおり'), SH_P, y);
-      y += 60 + 36;
-      g.fillStyle = PAL.text; g.font = cardFont(800, 76);
+      y += 84;
+      frameLabel(g, t('旅のしおり'), SH_P, y);
+      y += LABEL_H + 36;
+      g.fillStyle = PAL.text; g.font = serifFont(76);
       for (const l of titleLines) { g.fillText(l, SH_P, y + 76); y += 96; }
       y += 12;
-      g.font = cardFont(500, 36); g.fillStyle = PAL.muted;
+      g.font = cardFont(500, 34); g.fillStyle = PAL.muted;
       destLines.forEach((l, i) => {
-        if (!i) cardIcon(g, 'map', SH_P, y + 10, 38, PAL.accent, 2.2);
+        if (!i) cardIcon(g, 'map', SH_P, y + 12, 36, PAL.accent, 1.6);
         g.fillText(l, SH_P + 56, y + 42); y += 54;
       });
       if (dates) {
-        cardIcon(g, 'plan', SH_P, y + 12, 38, PAL.skyText, 2.2);
-        g.font = cardFont(800, 34); g.fillStyle = PAL.text;
+        cardIcon(g, 'plan', SH_P, y + 14, 36, PAL.accent, 1.6);
+        g.font = cardFont(500, 32); g.fillStyle = PAL.text;
         g.fillText(fitText(g, dates, SH_IW - 56), SH_P + 56, y + 44);
       }
     },
@@ -107,62 +108,68 @@ function shioriHeader(mg, trip, days) {
 /** 2 枚目以降の見出し（ページ番号はあとで決まるので draw 時に受け取る） */
 function shioriSubHeader(trip) {
   return {
-    h: 64 + 60 + 24 + 64 + 28,
+    h: 84 + LABEL_H + 24 + 64 + 28,
     draw(g, y, page, pages) {
-      y += 64;
-      pill(g, t('旅のしおり（{page}/{pages}）', { page, pages }), SH_P, y);
-      y += 60 + 24;
-      g.fillStyle = PAL.text; g.font = cardFont(800, 52);
+      y += 84;
+      frameLabel(g, t('旅のしおり（{page}/{pages}）', { page, pages }), SH_P, y);
+      y += LABEL_H + 24;
+      g.fillStyle = PAL.text; g.font = serifFont(52);
       g.fillText(fitText(g, trip.title || t('旅'), SH_IW), SH_P, y + 52);
     },
   };
 }
 
-/** 1 日分（見出しのピル + 予定カード） */
+/** 1 日分（枠のラベル + 日付の見出し + 予定のタイムライン） */
 function shioriDay(mg, b) {
   const TX = 268, TW = SH_IW - TX - 36;
+  const ICON_CX = SH_P + 200, ICON_R = 36;
   const rows = b.items.map((p) => {
-    mg.font = cardFont(800, 38);
+    mg.font = cardFont(700, 36);
     const lines = wrapText(mg, p.title || '', TW, 3);
     const place = (p.place || '').trim();
-    const inner = Math.max(76, lines.length * 52 + (place ? 46 : 0));
+    const inner = Math.max(76, lines.length * 50 + (place ? 46 : 0));
     return { p, lines, place, h: inner + 48 };
   });
   const cardH = rows.reduce((s, r) => s + r.h, 0) + 16;
   return {
-    h: 60 + 24 + cardH + 8 + 44,
+    h: LABEL_H + 22 + cardH + 8 + 44,
     draw(g, y) {
-      const w = pill(g, b.label, SH_P, y, { fill: PAL.sun, color: PAL.ink, size: 34 });
+      const w = frameLabel(g, b.label, SH_P, y);
       if (b.sub && !b.undated) {
-        g.font = cardFont(800, 38); g.fillStyle = PAL.text; g.textBaseline = 'middle';
-        g.fillText(fitText(g, b.sub, SH_IW - w - 20), SH_P + w + 20, y + 31);
+        g.font = serifFont(38); g.fillStyle = PAL.text; g.textBaseline = 'middle';
+        g.fillText(fitText(g, b.sub, SH_IW - w - 24), SH_P + w + 24, y + LABEL_H / 2 + 1);
         g.textBaseline = 'alphabetic';
       }
-      y += 60 + 24;
-      popBox(g, SH_P, y, SH_IW, cardH);
+      y += LABEL_H + 22;
+      panel(g, SH_P, y, SH_IW, cardH);
+      // 行の位置（アイコンの中心）を先に求めて、ゴールドの縦線でつなぐ
       let ry = y + 8;
+      const tops = rows.map((r) => { const top = ry + 24; ry += r.h; return top; });
+      if (rows.length > 1) {
+        g.save(); g.strokeStyle = PAL.gold; g.lineWidth = 2;
+        g.beginPath(); g.moveTo(ICON_CX, tops[0] + 38); g.lineTo(ICON_CX, tops[tops.length - 1] + 38); g.stroke(); g.restore();
+      }
+      ry = y + 8;
       rows.forEach((r, i) => {
-        if (i) {
-          g.save(); g.setLineDash([10, 10]); g.strokeStyle = PAL.border; g.lineWidth = 3;
-          g.beginPath(); g.moveTo(SH_P + 32, ry); g.lineTo(SH_P + SH_IW - 32, ry); g.stroke(); g.restore();
-        }
-        const top = ry + 24;
+        if (i) hline(g, SH_P + TX, SH_P + SH_IW - 32, ry, PAL.border, 2);
+        const top = tops[i];
         const c = catOf(r.p.category);
-        const color = CARD_CAT[c.slug] || CARD_CAT.other;
-        // 時刻
-        g.font = cardFont(800, 36); g.fillStyle = r.p.time ? PAL.text : PAL.muted;
+        // 時刻（明朝）
+        g.font = serifFont(36); g.fillStyle = r.p.time ? PAL.text : PAL.muted;
         g.fillText(r.p.time || '--:--', SH_P + 32, top + 50);
-        // カテゴリのタイル
-        popBox(g, SH_P + 164, top, 76, 76, { r: 22, fill: tint(color, 0.16), lw: 0, drop: 0 });
-        cardIcon(g, c.icon, SH_P + 164 + 17, top + 17, 42, color, 2.2);
+        // カテゴリ: 細い金の円 + 線画アイコン
+        g.beginPath(); g.arc(ICON_CX, top + 38, ICON_R, 0, Math.PI * 2);
+        g.fillStyle = PAL.surface; g.fill();
+        g.lineWidth = 2; g.strokeStyle = PAL.line; g.stroke();
+        cardIcon(g, c.icon, ICON_CX - 19, top + 19, 38, PAL.accent, 1.6);
         // タイトル・場所
-        g.font = cardFont(800, 38); g.fillStyle = PAL.text;
+        g.font = cardFont(700, 36); g.fillStyle = PAL.text;
         let ty = top;
-        for (const l of r.lines) { g.fillText(l, SH_P + TX, ty + 44); ty += 52; }
+        for (const l of r.lines) { g.fillText(l, SH_P + TX, ty + 44); ty += 50; }
         if (r.place) {
-          cardIcon(g, 'map', SH_P + TX - 2, ty + 8, 30, PAL.muted, 2.2);
-          g.font = cardFont(500, 30); g.fillStyle = PAL.muted;
-          g.fillText(fitText(g, r.place, TW - 40), SH_P + TX + 38, ty + 34);
+          cardIcon(g, 'map', SH_P + TX - 2, ty + 10, 28, PAL.muted, 1.8);
+          g.font = cardFont(500, 29); g.fillStyle = PAL.muted;
+          g.fillText(fitText(g, r.place, TW - 40), SH_P + TX + 36, ty + 34);
         }
         ry += r.h;
       });
@@ -180,20 +187,20 @@ function shioriPacking(mg, packing) {
   const cardH = 40 + nRows * 60 + (more ? 52 : 0);
   const checked = items.filter((p) => p.checked).length;
   return {
-    h: 60 + 24 + cardH + 8 + 44,
+    h: LABEL_H + 22 + cardH + 8 + 44,
     draw(g, y) {
-      const w = pill(g, t('持ち物'), SH_P, y, { fill: PAL.sky, color: '#ffffff', size: 34 });
-      g.font = cardFont(800, 32); g.fillStyle = PAL.muted; g.textBaseline = 'middle';
-      g.fillText(fitText(g, t('準備OK {checked} / {total}', { checked, total: items.length }), SH_IW - w - 20), SH_P + w + 20, y + 31);
+      const w = frameLabel(g, t('持ち物'), SH_P, y);
+      g.font = cardFont(500, 30); g.fillStyle = PAL.muted; g.textBaseline = 'middle';
+      g.fillText(fitText(g, t('準備OK {checked} / {total}', { checked, total: items.length }), SH_IW - w - 24), SH_P + w + 24, y + LABEL_H / 2 + 1);
       g.textBaseline = 'alphabetic';
-      y += 60 + 24;
-      popBox(g, SH_P, y, SH_IW, cardH);
+      y += LABEL_H + 22;
+      panel(g, SH_P, y, SH_IW, cardH);
       const colW = (SH_IW - 64) / 2;
       shown.forEach((p, i) => {
         const x = SH_P + 32 + (i % 2) * colW;
         const ry = y + 20 + Math.floor(i / 2) * 60;
-        popBox(g, x, ry + 12, 34, 34, { r: 9, fill: p.checked ? PAL.sky : PAL.surface, lw: 3, drop: 0 });
-        if (p.checked) cardIcon(g, 'check', x + 5, ry + 17, 24, '#ffffff', 3.4);
+        panel(g, x, ry + 13, 32, 32, { r: 7, fill: p.checked ? PAL.gold : PAL.surface, line: p.checked ? PAL.gold : PAL.line, lw: 2 });
+        if (p.checked) cardIcon(g, 'check', x + 5, ry + 18, 22, PAL.surface, 3);
         g.font = cardFont(500, 30); g.fillStyle = p.checked ? PAL.muted : PAL.text;
         g.fillText(fitText(g, p.text, colW - 70), x + 50, ry + 40);
       });
@@ -309,7 +316,7 @@ export default {
     }
 
     function buckets() {
-      const list = days.map((d, i) => ({ date: d, label: t('{n}日目', { n: i + 1 }), sub: fmtDate(d), items: [] }));
+      const list = days.map((d, i) => ({ date: d, n: i + 1, label: t('{n}日目', { n: i + 1 }), sub: fmtDate(d), items: [] }));
       const undated = { date: '', label: t('日付未定'), sub: days.length ? t('期間外・日付未定の予定') : '', items: [], undated: true };
       for (const p of plans) (list.find((b) => b.date === p.date) || undated).items.push(p);
       if (!days.length || undated.items.length) list.push(undated);
@@ -337,11 +344,16 @@ export default {
       const route = b.undated ? null : routeURL(b.items);
       return h('section.pl-day' + (isToday ? '.today' : '') + (b.undated ? '.undated' : ''),
         h('header.pl-day-head',
-          h('div.pl-day-title',
-            h('strong', b.label),
-            b.sub ? h('span.muted', b.sub) : null,
-            isToday ? h('span.chip.accent', t('今日')) : null,
-          ),
+          b.undated
+            ? h('div.pl-day-title',
+              h('strong.pl-day-date', b.label),
+              b.sub ? h('span.muted.pl-day-sub', b.sub) : null)
+            // 「DAY 1」は細い枠のラベル（装飾。大文字は CSS）。ホバーで「1日目」
+            : h('div.pl-day-title',
+              h('span.frame-label', { title: b.label }, `Day ${b.n}`), // i18n-ok
+              h('strong.pl-day-date', b.sub),
+              isToday ? h('span.chip.accent', t('今日')) : null,
+            ),
           subtotal ? h('span.pl-day-cost', yen(subtotal)) : null,
         ),
         b.items.length

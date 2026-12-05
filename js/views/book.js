@@ -59,7 +59,8 @@ export default {
     const mediaById = new Map(media.map((m) => [m.id, m]));
     books.sort((a, b) => (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || ''));
     const plan = () => planBook({ trip, media, plans, entries, expenses });
-    const renderCtx = (theme, i, count, scale) => ({ theme, trip, mediaById, pageNumber: i + 1, pageCount: count, scale });
+    // pages: 全ページ（クラシックの写真ページが、その章の地名を日の扉から引くのに使う）
+    const renderCtx = (theme, i, count, scale, pages) => ({ theme, trip, mediaById, pageNumber: i + 1, pageCount: count, scale, pages });
 
     // ---- 写真の撮影日と旅の日付が合わないときの注意（タップしたときだけ旅の日付を直す） ----
     const TILDE = lang === 'ja' ? '〜' : ' – ';
@@ -165,7 +166,7 @@ export default {
         try {
           await R.prepareTheme(c.t.id);
           const tmp = document.createElement('canvas');
-          await R.renderPage(tmp, pages[0], renderCtx(c.t.id, 0, nPages, CARD_SCALE));
+          await R.renderPage(tmp, pages[0], renderCtx(c.t.id, 0, nPages, CARD_SCALE, pages));
           if (disposed) return;
           copyCanvas(tmp, c.canvas);
           c.canvas.parentElement.classList.remove('skeleton');
@@ -295,7 +296,7 @@ export default {
             s.level = job.level; // 描画中に同じページを重ねて頼まない
             try {
               const tmp = document.createElement('canvas');
-              await R.renderPage(tmp, page, renderCtx(book.theme, job.i, book.pages.length, scale));
+              await R.renderPage(tmp, page, renderCtx(book.theme, job.i, book.pages.length, scale, book.pages));
               if (disposed) return;
               if (myGen !== gen || slides[job.i] !== s) continue; // テーマ変更などで古くなった
               copyCanvas(tmp, s.canvas);
@@ -369,7 +370,7 @@ export default {
       const fileBase = () => safeName(book.title);
       async function pageBlob(i, opts) {
         await R.prepareTheme(book.theme);
-        return R.renderPageBlob(book.pages[i], renderCtx(book.theme, i, book.pages.length, 1), opts);
+        return R.renderPageBlob(book.pages[i], renderCtx(book.theme, i, book.pages.length, 1, book.pages), opts);
       }
       async function sendCurrent() {
         try {
@@ -432,7 +433,11 @@ export default {
       function changed(i, { structure = false } = {}) {
         if (structure) { syncContents(book.pages); scheduleSave(); buildStrip(); return; }
         // 目次は日の扉のタイトルを使うので、扉を変えたら目次も描き直す
-        if (book.pages[i]?.type === 'day') { syncContents(book.pages); invalidate(book.pages.findIndex((p) => p.type === 'contents')); }
+        if (book.pages[i]?.type === 'day') {
+          syncContents(book.pages); invalidate(book.pages.findIndex((p) => p.type === 'contents'));
+          // クラシックは写真ページにも章の地名を出すので、次の扉までのページも描き直す
+          for (let j = i + 1; j < book.pages.length && !['day', 'summary', 'back'].includes(book.pages[j].type); j++) invalidate(j);
+        }
         invalidate(i); scheduleSave(); pump();
       }
 
@@ -456,7 +461,7 @@ export default {
           try {
             await R.prepareTheme(book.theme);
             const tmp = document.createElement('canvas');
-            await R.renderPage(tmp, book.pages[i], renderCtx(book.theme, i, book.pages.length, 0.4));
+            await R.renderPage(tmp, book.pages[i], renderCtx(book.theme, i, book.pages.length, 0.4, book.pages));
             if (g === previewGen) copyCanvas(tmp, preview);
           } catch (e) { console.error(e); }
         }

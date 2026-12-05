@@ -4,7 +4,7 @@ import { h, icon, modal, field, confirmDialog, toast, pickFiles, fmtDate, tripDa
 import { shareFile, copyText, saveOrShare } from '../native.js';
 import { t, lang, locale, cjkFallback } from '../i18n.js';
 
-/** カテゴリ（計画タブと共通。色は css/planner.css の --pl-cat-<slug> を使う）。key は保存値（日本語のまま）で、表示は t(c.key)
+/** カテゴリ（計画タブと共通。色分けはせずアイコンで区別）。key は保存値（日本語のまま）で、表示は t(c.key)
  *  動的キー: '観光' '食事' '移動' '宿泊' '買い物' 'その他'（辞書 locales/<言語>/plan.js に登録済み） */
 const CATS = [
   { key: '観光', slug: 'sight', icon: 'camera' }, // i18n-ok
@@ -15,7 +15,7 @@ const CATS = [
   { key: 'その他', slug: 'other', icon: 'tag' }, // i18n-ok
 ];
 const catOf = (name) => CATS.find((c) => c.key === name) || CATS[CATS.length - 1];
-/** カテゴリ色のタイル + SVG アイコン（.mn-cat-<slug> で --cat を設定） */
+/** カテゴリのアイコン（細い円の中にゴールドの線画） */
 const catTile = (c, small = false) => h(`span.mn-tile.mn-cat-${c.slug}${small ? '.sm' : ''}`, { 'aria-hidden': 'true' }, icon(c.icon, small ? 15 : 18));
 
 /** メンバーの色（キー → CSS 変数 --mn-c-<key>） */
@@ -105,18 +105,15 @@ const fmtNum = (n) => Number(n).toLocaleString(locale, { maximumFractionDigits: 
 const fmtForeign = (amount, code) => `${fmtNum(amount)} ${code}`;
 
 // ================= 共有用の画像カード（canvas）。計画タブの「しおり」でも使う =================
-// 画像はテーマ付き UI ではなく「送る絵」なので、ダークモードでも常にライトのデザインで描く。
-// そのため色は css/style.css の :root（ライト）と css/planner.css・css/money.css のライト値をそのまま写した定数にしている。
+// 画像はテーマ付き UI ではなく「送る絵」なので、ダークモードでも常に同じ見た目（アイボリー地 × ゴールド・明朝の見出し・細い線）で描く。
+// 色は css/style.css の :root（ライト）と css/money.css のライト値を写した定数にしている。
 export const CARD_W = 1080;
 export const PAL = {
-  bg: '#fff6ea', surface: '#ffffff', surface2: '#fdeedb', text: '#2a2440', muted: '#736c8a', border: '#f1e1cc',
-  ink: '#2a2440', accent: '#f04e2a', accent2: '#ffe2d9', sky: '#2e9bff', sky2: '#ddeeff', skyText: '#1766c2',
-  sun: '#ffc93c', sun2: '#fff0c2', sunText: '#7a5600',
+  bg: '#f5f0e6', surface: '#fffdf8', surface2: '#efe8da', text: '#1d1b18', muted: '#776f62', border: '#e3d9c7',
+  line: '#d2c3a6', accent: '#9c7a3c', accent2: '#f1e7d2', gold: '#c9a45f', sky: '#5f7f97', skyText: '#3e5d74', plus: '#5b7a5e',
 };
-/** カテゴリ色（css/planner.css の --pl-cat-* ライト値） */
-export const CARD_CAT = { sight: '#2e9bff', food: '#f04e2a', move: '#8b5cf6', stay: '#12b5a0', shop: '#ff4fa3', other: '#8a84a3' };
 /** メンバー色（css/money.css の --mn-c-* ライト値） */
-const CARD_MEMBER = { coral: '#f04e2a', sky: '#2e9bff', sun: '#f5b400', mint: '#12b5a0', grape: '#8b5cf6', pink: '#ff4fa3', orange: '#ff8a1f', leaf: '#43a047' };
+const CARD_MEMBER = { coral: '#b9735b', sky: '#6d8ba3', sun: '#c9a45f', mint: '#84a08a', grape: '#8c7a9a', pink: '#b88990', orange: '#b98a52', leaf: '#7f8a5c' };
 /** アイコンのパス（js/ui.js の ICONS と同じ。ICONS は export されていないため写している） */
 export const CARD_ICONS = {
   camera: 'M3 8a2 2 0 0 1 2-2h2l2-3h6l2 3h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8',
@@ -131,20 +128,34 @@ export const CARD_ICONS = {
   wallet: 'M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3M3 7h16a2 2 0 0 1 2 2v3h-5a2 2 0 0 0 0 4h5M16 14h.01',
   check: 'M20 6 9 17l-5-5',
 };
-// 中国語・韓国語では同梱の日本語フォント（日本の字形・ハングルなし）を使わず、端末の中国語/韓国語フォントで描く
-const CARD_FAMILY = /^(zh|ko)/.test(lang)
-  ? `${cjkFallback('sans').slice(2)}, sans-serif`
-  : `"M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI"${cjkFallback('sans')}, sans-serif`;
-export const cardFont = (weight, px) => `${weight} ${px}px ${CARD_FAMILY}`;
+// 本文は Zen Kaku Gothic New（500 / 700）、見出し・金額は Shippori Mincho（500）。どちらも css/style.css の @font-face（同梱 fonts/）。
+// 中国語・韓国語では同梱の日本語フォント（日本の字形・ハングルなし）は英数字だけに使い（"TM Latin" / "TM Serif Latin"）、
+// 漢字・ハングルは端末の中国語/韓国語フォントで描く（style.css の :lang(zh/ko) と同じ考え方）
+const ZH_KO = /^(zh|ko)/.test(lang);
+const CARD_SANS = ZH_KO
+  ? `"TM Latin"${cjkFallback('sans')}, sans-serif`
+  : `"Zen Kaku Gothic New", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI"${cjkFallback('sans')}, sans-serif`;
+const CARD_SERIF = ZH_KO
+  ? `"TM Serif Latin"${cjkFallback('serif')}, serif`
+  : `"Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP"${cjkFallback('serif')}, serif`;
+/** ゴシック（weight は 500 か 700。600 以上は 700 に寄せる） */
+export const cardFont = (weight, px) => `${weight >= 600 ? 700 : 500} ${px}px ${CARD_SANS}`;
+/** 明朝（見出し・金額） */
+export const serifFont = (px) => `500 ${px}px ${CARD_SERIF}`;
+/** weight に 'serif' を渡すと明朝 */
+const fontOf = (weight, px) => (weight === 'serif' ? serifFont(px) : cardFont(weight, px));
 /** 単語の区切りで折り返す言語（英語・韓国語）。日本語・中国語は 1 文字ずつ */
 const WORD_WRAP = lang === 'en' || lang === 'ko';
 
-/** 同梱の丸ゴシック（500 / 800）を読み込んでから描く（失敗しても代替フォントで描ける） */
+/** 同梱フォントを読み込んでから描く（失敗しても代替フォントで描ける） */
 export async function cardFontsReady() {
+  const sans = ZH_KO ? '"TM Latin"' : '"Zen Kaku Gothic New"';
+  const serif = ZH_KO ? '"TM Serif Latin"' : '"Shippori Mincho"';
   try {
     await Promise.all([
-      document.fonts.load('800 40px "M PLUS Rounded 1c"'),
-      document.fonts.load('500 40px "M PLUS Rounded 1c"'),
+      document.fonts.load(`500 40px ${sans}`, 'Aa1¥'),
+      document.fonts.load(`700 40px ${sans}`, 'Aa1¥'),
+      document.fonts.load(`500 40px ${serif}`, 'Aa1¥'),
     ]);
   } catch { /* オフライン等。代替フォントで続行 */ }
 }
@@ -166,21 +177,35 @@ export function rrectPath(g, x, y, w, hgt, r) {
   g.arcTo(x, y + hgt, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
 }
 
-/** インクの太い縁取り + 下にずらした影（アプリの .btn.primary / .modal と同じ「ポップ」な箱） */
-export function popBox(g, x, y, w, hgt, { r = 36, fill = PAL.surface, line = PAL.ink, lw = 5, drop = 8 } = {}) {
-  if (drop) { rrectPath(g, x, y + drop, w, hgt, r); g.fillStyle = line; g.fill(); }
-  rrectPath(g, x, y, w, hgt, r); g.fillStyle = fill; g.fill();
+/** 細い縁の箱（アプリの .card と同じ: 1px 相当の線・控えめな角丸・影なし） */
+export function panel(g, x, y, w, hgt, { r = 20, fill = PAL.surface, line = PAL.border, lw = 2 } = {}) {
+  rrectPath(g, x, y, w, hgt, r);
+  if (fill) { g.fillStyle = fill; g.fill(); }
   if (lw) { g.lineWidth = lw; g.strokeStyle = line; g.stroke(); }
 }
 
-/** 角丸の「ピル」ラベル。戻り値は幅 */
-export function pill(g, text, x, y, { size = 30, fill = PAL.accent, color = '#ffffff', padX = 26, hgt = 60, lw = 4 } = {}) {
-  g.font = cardFont(800, size);
+/** 横の細線 */
+export function hline(g, x1, x2, y, color = PAL.border, lw = 2) {
+  g.save();
+  g.strokeStyle = color; g.lineWidth = lw;
+  g.beginPath(); g.moveTo(x1, y); g.lineTo(x2, y); g.stroke();
+  g.restore();
+}
+
+/** 細い枠で囲んだ字間の広いラベル（アプリの .frame-label）。英字は大文字に。戻り値は幅 */
+export function frameLabel(g, text, x, y, { size = 24, color = PAL.accent, padX = 22, hgt = 50, lw = 2 } = {}) {
+  text = String(text ?? '').toUpperCase();
+  g.save();
+  g.font = cardFont(500, size);
+  const ls = Math.round(size * 0.14);
+  if ('letterSpacing' in g) g.letterSpacing = `${ls}px`;
   const w = g.measureText(text).width + padX * 2;
-  popBox(g, x, y, w, hgt, { r: hgt / 2, fill, lw, drop: 4 });
+  g.strokeStyle = color; g.lineWidth = lw;
+  g.strokeRect(x + lw / 2, y + lw / 2, w - lw, hgt - lw);
   g.fillStyle = color; g.textBaseline = 'middle';
-  g.fillText(text, x + padX, y + hgt / 2 + 1);
-  g.textBaseline = 'alphabetic';
+  // letterSpacing は最後の文字の後ろにも付くので、その分だけ右へずらして中央に見せる
+  g.fillText(text, x + padX + ('letterSpacing' in g ? ls / 2 : 0), y + hgt / 2 + 1);
+  g.restore();
   return w;
 }
 
@@ -195,12 +220,6 @@ export function cardIcon(g, name, x, y, size, color, lw = 2) {
   g.restore();
 }
 
-/** '#rrggbb' → rgba() */
-export function tint(hex, a) {
-  const n = parseInt(hex.slice(1), 16);
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
-}
-
 /** 1 行に収まらなければ末尾を「…」にする（g.font は設定済みであること） */
 export function fitText(g, text, maxW) {
   text = String(text ?? '');
@@ -210,11 +229,11 @@ export function fitText(g, text, maxW) {
   return chars.join('') + '…';
 }
 
-/** 指定サイズで収まらなければ minPx まで文字を小さくし、それでも長ければ「…」（g.font を設定して文字列を返す） */
+/** 指定サイズで収まらなければ minPx まで文字を小さくし、それでも長ければ「…」（g.font を設定して文字列を返す）。weight='serif' で明朝 */
 export function fitFont(g, text, maxW, weight, px, minPx = Math.round(px * 0.7)) {
   let size = px;
-  g.font = cardFont(weight, size);
-  while (size > minPx && g.measureText(String(text ?? '')).width > maxW) { size -= 2; g.font = cardFont(weight, size); }
+  g.font = fontOf(weight, size);
+  while (size > minPx && g.measureText(String(text ?? '')).width > maxW) { size -= 2; g.font = fontOf(weight, size); }
   return fitText(g, text, maxW);
 }
 
@@ -223,6 +242,7 @@ export function wrapText(g, text, maxW, maxLines = 99) {
   const lines = [];
   const fits = (s) => g.measureText(s).width <= maxW;
   for (const para of String(text ?? '').split('\n')) {
+    const start = lines.length;
     let cur = '';
     const tokens = WORD_WRAP ? (para.match(/\S+\s*|\s+/g) || ['']) : [...para];
     for (const tok of tokens) {
@@ -238,6 +258,12 @@ export function wrapText(g, text, maxW, maxLines = 99) {
       }
     }
     lines.push(cur.trimEnd());
+    // 文字単位で折るとき、最後の行が 1 文字だけになったら前の行から 1 文字もらう（「紅葉 / 旅」→「紅 / 葉旅」）
+    const n = lines.length;
+    if (!WORD_WRAP && n - start >= 2 && [...lines[n - 1]].length === 1) {
+      const prev = [...lines[n - 2]];
+      if (prev.length > 2) { lines[n - 1] = prev.pop() + lines[n - 1]; lines[n - 2] = prev.join('').trimEnd(); }
+    }
   }
   if (lines.length > maxLines) {
     const keep = lines.slice(0, maxLines);
@@ -247,35 +273,37 @@ export function wrapText(g, text, maxW, maxLines = 99) {
   return lines;
 }
 
-/** 背景（クリーム地 + すみの水玉） */
+/** 背景（アイボリー地 + 内側に細い金の枠。本のページのように） */
 export function cardBackdrop(g, w, hgt) {
   g.fillStyle = PAL.bg; g.fillRect(0, 0, w, hgt);
-  g.fillStyle = tint(PAL.sun, 0.22);
-  for (let y = 40; y < hgt; y += 120) for (let x = (y / 120) % 2 ? 60 : 0; x < w; x += 120) {
-    g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fill();
-  }
+  g.strokeStyle = PAL.line; g.lineWidth = 2;
+  g.strokeRect(29, 29, w - 58, hgt - 58);
 }
 
-/** 右上の飾り（お日さまと空色の丸）。タイトルはこの左に置く */
+/** 右上の飾り（細い金の円に飛行機の線画）。タイトルはこの左に置く */
 export function cardDecor(g, w) {
-  g.lineWidth = 5; g.strokeStyle = PAL.ink;
-  g.beginPath(); g.arc(w - 120, 118, 74, 0, Math.PI * 2); g.fillStyle = PAL.sun; g.fill(); g.stroke();
-  g.beginPath(); g.arc(w - 210, 210, 30, 0, Math.PI * 2); g.fillStyle = PAL.sky; g.fill(); g.stroke();
-  g.beginPath(); g.arc(w - 64, 228, 16, 0, Math.PI * 2); g.fillStyle = PAL.accent; g.fill(); g.stroke();
+  const cx = w - 150, cy = 150, r = 62;
+  g.save();
+  g.strokeStyle = PAL.gold; g.lineWidth = 2;
+  g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.stroke();
+  g.lineWidth = 1.5;
+  g.beginPath(); g.arc(cx, cy, r - 9, 0, Math.PI * 2); g.stroke();
+  g.restore();
+  cardIcon(g, 'plane', cx - 28, cy - 28, 56, PAL.accent, 1.4);
 }
 
 export const CARD_FOOTER_H = 120;
 /** フッター「TravelMemory でつくりました」（y はフッター領域の上端） */
 export function cardFooter(g, w, y) {
-  const text = fitFont(g, t('TravelMemory でつくりました'), w - 200, 800, 28);
+  hline(g, w / 2 - 44, w / 2 + 44, y + 24, PAL.gold, 2);
+  const text = fitFont(g, t('TravelMemory でつくりました'), w - 240, 'serif', 28);
   const tw = g.measureText(text).width;
-  const logo = 48, gap = 14;
+  const logo = 30, gap = 12;
   const x = (w - (logo + gap + tw)) / 2;
-  const ly = y + (CARD_FOOTER_H - logo) / 2 - 6;
-  popBox(g, x, ly, logo, logo, { r: 15, fill: PAL.sun, lw: 3, drop: 0 });
-  cardIcon(g, 'plane', x + 10, ly + 10, 28, PAL.ink, 2.2);
+  const cy = y + 70;
+  cardIcon(g, 'plane', x, cy - logo / 2, logo, PAL.accent, 1.8);
   g.fillStyle = PAL.muted; g.textBaseline = 'middle';
-  g.fillText(text, x + logo + gap, ly + logo / 2 + 1);
+  g.fillText(text, x + logo + gap, cy + 1);
   g.textBaseline = 'alphabetic';
 }
 
@@ -344,7 +372,6 @@ function drawArrow(g, x1, x2, y, color, lw = 6) {
 
 function dot(g, x, y, r, color) {
   g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fillStyle = color; g.fill();
-  g.lineWidth = 3; g.strokeStyle = PAL.ink; g.stroke();
 }
 
 /**
@@ -353,113 +380,111 @@ function dot(g, x, y, r, color) {
  */
 export async function drawSettlementCard(data) {
   await cardFontsReady();
-  const W = CARD_W, P = 64, IW = W - P * 2;
+  const W = CARD_W, P = 76, IW = W - P * 2;
   const { g: mg } = cardCanvas(1, 1);
-  mg.font = cardFont(800, 68);
-  const titleLines = wrapText(mg, data.title || t('旅'), W - P - 300, 3);
+  mg.font = serifFont(68);
+  const titleLines = wrapText(mg, data.title || t('旅'), W - P - 270, 3);
 
-  const BAL_H = 124, TR_H = 112, CARD_PAD = 28;
+  const BAL_H = 124, TR_H = 112, CARD_PAD = 24, TOTAL_H = 236;
   const nTr = Math.max(1, data.transfers.length);
-  const H = 72 + 60 + 34 + titleLines.length * 86 + 52 + 40
-    + 230 + 48
-    + 64 + CARD_PAD * 2 + data.balances.length * BAL_H + 48
+  const H = 84 + 50 + 36 + titleLines.length * 86 + 20 + 44 + 40
+    + TOTAL_H + 56
+    + 64 + CARD_PAD * 2 + data.balances.length * BAL_H + 52
     + 64 + CARD_PAD * 2 + nTr * (TR_H + 12) - 12 + 32
-    + (data.rates ? 52 : 0) + CARD_FOOTER_H + 20;
+    + (data.rates ? 52 : 0) + CARD_FOOTER_H + 28;
   const { c, g } = cardCanvas(W, H);
   cardBackdrop(g, W, H);
   cardDecor(g, W);
 
-  let y = 72;
-  pill(g, t('お金の精算'), P, y);
-  y += 60 + 34;
-  g.fillStyle = PAL.text; g.font = cardFont(800, 68);
+  let y = 84;
+  frameLabel(g, t('お金の精算'), P, y);
+  y += 50 + 36;
+  g.fillStyle = PAL.text; g.font = serifFont(68);
   for (const line of titleLines) { y += 70; g.fillText(line, P, y); y += 16; }
-  y += 40;
-  g.font = cardFont(500, 32); g.fillStyle = PAL.muted;
-  g.fillText(fitText(g, t('{date} 時点・支出 {n}件', { date: data.dateText, n: data.count }), IW), P, y);
-  y += 52;
+  y += 20;
+  g.font = cardFont(500, 30); g.fillStyle = PAL.muted;
+  g.fillText(fitText(g, t('{date} 時点・支出 {n}件', { date: data.dateText, n: data.count }), IW), P, y + 32);
+  y += 44 + 40;
 
-  // 合計
-  popBox(g, P, y, IW, 210, { fill: PAL.sun, r: 40 });
-  g.fillStyle = PAL.sunText;
-  g.fillText(fitFont(g, t('みんなで使ったお金の合計'), IW - 88 - 120, 800, 34), P + 44, y + 70);
-  g.fillStyle = PAL.ink; g.font = cardFont(800, 96);
-  g.fillText(fitText(g, yenTxt(data.total), IW - 88), P + 44, y + 172);
-  cardIcon(g, 'wallet', P + IW - 128, y + 52, 84, tint(PAL.ink, 0.85), 2);
-  y += 230 + 48;
+  // 合計（上は金、下は細い線。数字は大きな明朝）
+  hline(g, P, P + IW, y, PAL.gold, 2);
+  g.fillStyle = PAL.accent;
+  g.fillText(fitFont(g, t('みんなで使ったお金の合計'), IW - 120, 700, 30), P, y + 66);
+  g.fillStyle = PAL.text; g.font = serifFont(104);
+  g.fillText(fitText(g, yenTxt(data.total), IW - 120), P - 4, y + 190);
+  cardIcon(g, 'wallet', P + IW - 84, y + 112, 76, PAL.gold, 1.4);
+  hline(g, P, P + IW, y + TOTAL_H - 4, PAL.border, 2);
+  y += TOTAL_H + 56;
 
   // 立て替え / 負担
   g.fillStyle = PAL.text;
-  g.fillText(fitFont(g, t('それぞれの立て替えと負担'), IW, 800, 40), P, y + 40);
+  g.fillText(fitFont(g, t('それぞれの立て替えと負担'), IW, 'serif', 40), P, y + 40);
   y += 64;
   const balH = CARD_PAD * 2 + data.balances.length * BAL_H;
-  popBox(g, P, y, IW, balH);
+  panel(g, P, y, IW, balH);
   data.balances.forEach((b, i) => {
     const ry = y + CARD_PAD + i * BAL_H;
-    if (i) {
-      g.save(); g.setLineDash([10, 10]); g.strokeStyle = PAL.border; g.lineWidth = 3;
-      g.beginPath(); g.moveTo(P + 36, ry); g.lineTo(P + IW - 36, ry); g.stroke(); g.restore();
-    }
+    if (i) hline(g, P + 36, P + IW - 36, ry, PAL.border, 2);
     const right = P + IW - 40;
     const netLabel = b.net > 0 ? t('受け取る') : b.net < 0 ? t('払う') : t('精算なし');
     const netVal = b.net ? yenTxt(Math.abs(b.net)) : '±0';
-    const netColor = b.net > 0 ? PAL.skyText : b.net < 0 ? PAL.accent : PAL.muted;
+    const netColor = b.net > 0 ? PAL.plus : b.net < 0 ? PAL.accent : PAL.muted;
     g.textAlign = 'right';
-    g.font = cardFont(800, 44); g.fillStyle = netColor;
-    g.fillText(netVal, right, ry + 58);
+    g.font = serifFont(48); g.fillStyle = netColor;
+    g.fillText(netVal, right, ry + 60);
     const netW = g.measureText(netVal).width;
-    g.font = cardFont(800, 26);
+    g.font = cardFont(700, 24);
     g.fillText(netLabel, right, ry + 98);
     g.textAlign = 'left';
-    dot(g, P + 56, ry + 44, 15, CARD_MEMBER[b.color] || CARD_MEMBER.coral);
-    g.fillStyle = PAL.text; g.font = cardFont(800, 40);
-    g.fillText(fitText(g, b.name, IW - 140 - netW - 30), P + 86, ry + 58);
-    g.fillStyle = PAL.muted; g.font = cardFont(500, 28);
-    g.fillText(fitText(g, t('立て替え {paid}・負担 {owed}', { paid: yenTxt(b.paid), owed: yenTxt(b.owed) }), IW - 300), P + 86, ry + 98);
+    dot(g, P + 52, ry + 46, 12, CARD_MEMBER[b.color] || CARD_MEMBER.coral);
+    g.fillStyle = PAL.text; g.font = cardFont(700, 38);
+    g.fillText(fitText(g, b.name, IW - 140 - netW - 30), P + 80, ry + 58);
+    g.fillStyle = PAL.muted; g.font = cardFont(500, 27);
+    g.fillText(fitText(g, t('立て替え {paid}・負担 {owed}', { paid: yenTxt(b.paid), owed: yenTxt(b.owed) }), IW - 300), P + 80, ry + 98);
   });
-  y += balH + 48;
+  y += balH + 52;
 
   // 送金リスト
   g.fillStyle = PAL.text;
-  g.fillText(fitFont(g, t('だれが・だれに・いくら払う？'), IW, 800, 40), P, y + 40);
+  g.fillText(fitFont(g, t('だれが・だれに・いくら払う？'), IW, 'serif', 40), P, y + 40);
   y += 64;
   const trH = CARD_PAD * 2 + nTr * (TR_H + 12) - 12;
-  popBox(g, P, y, IW, trH);
+  panel(g, P, y, IW, trH);
   const x0 = P + CARD_PAD, rw = IW - CARD_PAD * 2;
   if (!data.transfers.length) {
     const ry = y + CARD_PAD;
-    rrectPath(g, x0, ry, rw, TR_H, 28); g.fillStyle = PAL.sky2; g.fill();
-    cardIcon(g, 'check', x0 + 30, ry + 32, 48, PAL.skyText, 3);
-    g.fillStyle = PAL.skyText;
-    g.fillText(fitFont(g, t('精算は不要です（全員ぴったり）'), rw - 124, 800, 36), x0 + 100, ry + 70);
+    panel(g, x0, ry, rw, TR_H, { r: 14, fill: PAL.accent2, line: PAL.line, lw: 1.5 });
+    cardIcon(g, 'check', x0 + 30, ry + 32, 48, PAL.accent, 2.4);
+    g.fillStyle = PAL.accent;
+    g.fillText(fitFont(g, t('精算は不要です（全員ぴったり）'), rw - 124, 700, 34), x0 + 100, ry + 70);
   }
-  data.transfers.forEach((t, i) => {
+  data.transfers.forEach((tr, i) => {
     const ry = y + CARD_PAD + i * (TR_H + 12);
     const cy = ry + TR_H / 2;
-    rrectPath(g, x0, ry, rw, TR_H, 28); g.fillStyle = PAL.sun2; g.fill();
+    panel(g, x0, ry, rw, TR_H, { r: 14, fill: PAL.accent2, line: PAL.line, lw: 1.5 });
     const NAME_W = 236;
     const who = (name, color, x) => {
-      dot(g, x + 22, cy, 13, CARD_MEMBER[color] || CARD_MEMBER.coral);
-      g.fillStyle = PAL.text; g.font = cardFont(800, 36); g.textBaseline = 'middle';
-      g.fillText(fitText(g, name, NAME_W - 48), x + 46, cy + 2);
+      dot(g, x + 22, cy, 11, CARD_MEMBER[color] || CARD_MEMBER.coral);
+      g.fillStyle = PAL.text; g.font = cardFont(700, 34); g.textBaseline = 'middle';
+      g.fillText(fitText(g, name, NAME_W - 48), x + 44, cy + 2);
       g.textBaseline = 'alphabetic';
     };
-    who(t.from, t.fromColor, x0 + 12);
-    drawArrow(g, x0 + 12 + NAME_W + 8, x0 + 12 + NAME_W + 92, cy, PAL.ink);
-    who(t.to, t.toColor, x0 + 12 + NAME_W + 108);
+    who(tr.from, tr.fromColor, x0 + 12);
+    drawArrow(g, x0 + 12 + NAME_W + 8, x0 + 12 + NAME_W + 92, cy, PAL.accent, 3);
+    who(tr.to, tr.toColor, x0 + 12 + NAME_W + 108);
     g.textAlign = 'right'; g.textBaseline = 'middle';
-    g.fillStyle = PAL.ink; g.font = cardFont(800, 44);
-    g.fillText(fitText(g, yenTxt(t.amount), rw - (12 + NAME_W * 2 + 108) - 24), x0 + rw - 28, cy + 2);
+    g.fillStyle = PAL.text; g.font = serifFont(46);
+    g.fillText(fitText(g, yenTxt(tr.amount), rw - (12 + NAME_W * 2 + 108) - 24), x0 + rw - 28, cy + 2);
     g.textAlign = 'left'; g.textBaseline = 'alphabetic';
   });
   y += trH + 32;
 
   if (data.rates) {
-    g.fillStyle = PAL.muted; g.font = cardFont(500, 28);
+    g.fillStyle = PAL.muted; g.font = cardFont(500, 27);
     g.fillText(fitText(g, data.rates, IW), P, y + 30);
     y += 52;
   }
-  cardFooter(g, W, H - CARD_FOOTER_H - 20);
+  cardFooter(g, W, H - CARD_FOOTER_H - 28);
   return canvasToPNG(c);
 }
 

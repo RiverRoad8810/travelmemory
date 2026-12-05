@@ -5,6 +5,7 @@ import { t } from '../../i18n.js';
 
 /** テーマ一覧（選択 UI 用） */
 export const THEMES = [
+  { id: 'classic', name: t('クラシック'), desc: t('白い紙に大きな写真と、細い枠で囲んだ英字の地名。写真が主役の定番フォトブック') },
   { id: 'film', name: t('フィルム'), desc: t('白フチの写真と日付スタンプ。紙の手ざわりが残る、気取らないエモさ') },
   { id: 'magazine', name: t('マガジン'), desc: t('大きな写真と明朝体、縦書きの地名。余白を生かした上質な誌面') },
   { id: 'pop', name: t('ポップ@@テーマ'), desc: t('丸い写真フチと大きな色の円。明るくかわいい、いつもの TravelMemory') },
@@ -49,6 +50,17 @@ export const SPECS = {
     label: { face: 'rounded500', fallback: 'sans-serif' },
     faces: ['rounded500', 'rounded800'],
     radius: 28, outline: 4,
+  },
+  // 白い紙・大きな写真・細い枠の大文字ラベル（フォトブックの定番）。
+  // 細身のコンデンス体は同梱しないので、Zen Kaku Gothic New を横方向に縮めて（condense）表現する
+  classic: {
+    id: 'classic', ...LAYOUT,
+    paper: '#FBF9F5', ink: '#1F1E1C', white: '#FFFFFF',
+    noise: 0,
+    head: { face: 'zenKaku', fallback: 'sans-serif' },
+    label: { face: 'zenKaku', fallback: 'sans-serif' },
+    faces: ['zenKaku'],
+    margin: 48, gutter: 16, condense: 0.82, line: 2,
   },
 };
 

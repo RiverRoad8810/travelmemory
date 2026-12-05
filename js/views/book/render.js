@@ -1,5 +1,5 @@
 // 旅アルバム: 1 ページ（1080×1350）を canvas に描くレンダラー。
-// テーマ（film / magazine / pop）ごとのレイアウトと、和文組版（禁則・縦書き・字間）を自前で持つ。
+// テーマ（classic / film / magazine / pop）ごとのレイアウトと、和文組版（禁則・縦書き・字間）を自前で持つ。
 import { getSpec, FONT_FACES } from './themes.js';
 import { t as tt, lang, locale, cjkFallback, fmtNum } from '../../i18n.js'; // t はローカル変数名と重なるので tt
 import { fmtDate } from '../../ui.js';
@@ -1295,6 +1295,363 @@ const POP = {
   },
 };
 
+// ============================================================ クラシック
+// 白い紙・大きな写真・細い 1 本線の枠で囲んだ大文字ラベル（例: EUROPE / BERLIN）。
+// 写真の外周の余白（M）と写真どうしのすき間（G）は全ページ同じ。文字ページの本文は共通の版面（L〜R_）に置く。
+const CM = 48, CG = 16, CIW = PAGE_W - CM * 2, CIH = PAGE_H - CM * 2, CBOT = PAGE_H - CM;
+const C_BAND = 150; // 写真ページの上のラベル帯の高さ
+/** 欧文（ラテン文字・記号）だけか。欧文は大文字にして横に縮め、字間を広げる。和文・ハングルはそのまま */
+const latinish = (s) => /^[\u0000-ɏ -⁯]*$/.test(s);
+/** 地名の並び（「A・B・C」）から最初の 1 つ */
+const firstPlace = (s) => String(s || '').split(/[・、，,／/]/)[0].trim();
+/** 横方向に縮めて描く（sx = 1 なら普通の text と同じ）。描いた幅を返す */
+function ctext(g, s, x, y, tr, sx, align = 'left') {
+  const w = tw(g, s, tr / sx) * sx;
+  const x0 = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
+  g.save(); g.translate(x0, y); g.scale(sx, 1); text(g, s, 0, 0, tr / sx); g.restore();
+  return w;
+}
+function subFont(R, size) { R.g.font = `italic 400 ${size}px Georgia, "Times New Roman", "Noto Serif", serif`; }
+/** 写真の一部分の平均輝度 0..1（描いた後のキャンバスから測る。測れなければ 0.5） */
+function regionLuma(R, x, y, w, h) {
+  try {
+    const s = R.scale;
+    const W = Math.max(1, Math.round(w * s)), H = Math.max(1, Math.round(h * s));
+    const d = R.g.getImageData(Math.round(x * s), Math.round(y * s), W, H).data;
+    const step = Math.max(1, Math.floor((W * H) / 4000)) * 4;
+    let sum = 0, n = 0;
+    for (let i = 0; i < d.length; i += step) { sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; n++; }
+    return n ? sum / (n * 255) : 0.5;
+  } catch { return 0.5; }
+}
+
+/**
+ * 枠付きラベルの寸法を測る（描かない）。幅に入らなければ min まで縮め、それでも入らなければ末尾を「…」に。
+ * padX / padY / padB は文字サイズに対する比率（padB = 下の余白。省略時 padY）
+ */
+function measureLabel(R, s, { size, min = Math.round(size * 0.55), maxW, padX = 0.34, padY = 0.3, padB = null }) {
+  const g = R.g;
+  s = String(s ?? '').trim().toUpperCase();
+  if (!s) return null;
+  const lat = latinish(s);
+  const sx = lat ? R.T.condense : 1, trEm = lat ? 0.16 : 0.1;
+  const boxW = (str, sz) => tw(g, str, (sz * trEm) / sx) * sx + 2 * padX * sz;
+  let sz = size;
+  setFont(R, 'head', sz);
+  while (sz > min && boxW(s, sz) > maxW) { sz -= 2; setFont(R, 'head', sz); }
+  if (boxW(s, sz) > maxW) {
+    const a = Array.from(s);
+    while (a.length > 1 && boxW(a.join('') + '…', sz) > maxW) a.pop();
+    s = a.join('').trimEnd() + '…';
+  }
+  const m = g.measureText(s);
+  // 字面の高さ（大文字・漢字のどちらでも枠の中で上下が釣り合うように実測。測れない環境では概算）
+  const asc = Math.max(m.actualBoundingBoxAscent || 0, sz * (lat ? 0.7 : 0.8));
+  const desc = Math.max(0, Math.min(m.actualBoundingBoxDescent || 0, sz * 0.25));
+  const pt = padY * sz, pb = (padB ?? padY) * sz;
+  return { s, size: sz, sx, tr: sz * trEm, w: boxW(s, sz), h: pt + asc + desc + pb, pt, asc };
+}
+/**
+ * 測ったラベルを (x, y = 枠の上端) に描く。sub を渡すと、下の枠線の中央を切って筆記体風の小さな文字を載せる。
+ * 戻り値: 枠の矩形 { x, y, w, h }
+ */
+function drawLabel(R, lab, x, y, { align = 'left', color = R.T.ink, lw = R.T.line, sub = '', subSize = 0 } = {}) {
+  if (!lab) return null;
+  const g = R.g;
+  const bx = align === 'center' ? x - lab.w / 2 : align === 'right' ? x - lab.w : x;
+  const cx = bx + lab.w / 2, x1 = bx + lw / 2, x2 = bx + lab.w - lw / 2, y1 = y + lw / 2, y2 = y + lab.h - lw / 2;
+  g.strokeStyle = color; g.lineWidth = lw; g.lineCap = 'butt';
+  g.beginPath();
+  if (sub && subSize) {
+    subFont(R, subSize);
+    const half = Math.min(tw(g, sub, subSize * 0.04) / 2 + subSize * 0.45, lab.w / 2 - lw * 4);
+    g.moveTo(cx - half, y2); g.lineTo(x1, y2); g.lineTo(x1, y1); g.lineTo(x2, y1); g.lineTo(x2, y2); g.lineTo(cx + half, y2);
+  } else {
+    g.rect(x1, y1, x2 - x1, y2 - y1);
+  }
+  g.stroke();
+  setFont(R, 'head', lab.size); g.fillStyle = color;
+  ctext(g, lab.s, cx, y + lab.pt + lab.asc, lab.tr, lab.sx, 'center');
+  if (sub && subSize) {
+    subFont(R, subSize); g.fillStyle = color;
+    text(g, sub, cx, y2 + subSize * 0.24, subSize * 0.04, 'center');
+  }
+  return { x: bx, y, w: lab.w, h: lab.h };
+}
+
+const CLASSIC = {
+  paper(R) { const { g, T } = R; g.fillStyle = T.paper; g.fillRect(0, 0, PAGE_W, PAGE_H); },
+  /** 字間を広げた小さな文字（日付・キャプションなど） */
+  small(R, s, x, y, align = 'left', a = 0.6, size = 18, maxW = 0, color = R.T.ink) {
+    if (!s) return 0;
+    const f = fitLine(R, 'label', size, s, maxW, 0.2);
+    R.g.fillStyle = rgba(color, a); return text(R.g, f.s, x, y, f.size * 0.2, align);
+  },
+  folio(R) {
+    const p = R.page;
+    if (p.type === 'photo1' && p.variant === 'full') return; // 全面写真の上には載せない
+    CLASSIC.small(R, pad2(R.num), PAGE_W / 2, PAGE_H - 16, 'center', 0.45, 15);
+  },
+  dayHead(R) { return [R.page.dayIndex ? `DAY ${R.page.dayIndex}` : '', dotDate(R.page.day)].filter(Boolean).join('  ·  '); },
+  /** 写真ページのラベル（その章の地名の最初の 1 つ / DAY n） */
+  photoLabel(R) { return firstPlace(R.place) || (R.page.dayIndex ? `DAY ${R.page.dayIndex}` : ''); },
+  /**
+   * ラベル帯: 低い帯（< 260）は左にラベル・右に日付、高い帯はラベルと日付を中央に縦に積む。
+   * center = true なら低い帯でもラベルを中央に置き、日付は出さない（細い列用）
+   */
+  band(R, s, x, y, w, h, { center = false } = {}) {
+    const day = CLASSIC.dayHead(R);
+    if (h >= 260) {
+      const lab = measureLabel(R, s, { size: 72, maxW: w - 40 });
+      const total = lab.h + (day ? 54 : 0);
+      const top = y + (h - total) / 2;
+      drawLabel(R, lab, x + w / 2, top, { align: 'center' });
+      if (day) CLASSIC.small(R, day, x + w / 2, top + lab.h + 48, 'center', 0.55, 18, w - 40);
+      return;
+    }
+    if (center) {
+      const lab = measureLabel(R, s, { size: 60, maxW: w - 24 });
+      drawLabel(R, lab, x + w / 2, y + (h - lab.h) / 2, { align: 'center' });
+      return;
+    }
+    setFont(R, 'label', 18);
+    const dayW = day ? Math.min(tw(R.g, day, 18 * 0.2), w * 0.4) : 0;
+    const lab = measureLabel(R, s, { size: 60, maxW: w - (dayW ? dayW + 48 : 0) });
+    const top = y + (h - lab.h) / 2;
+    drawLabel(R, lab, x, top);
+    if (day) CLASSIC.small(R, day, x + w, top + lab.h / 2 + 7, 'right', 0.55, 18, w * 0.4);
+  },
+  /** 2 枚を同じ高さで横に並べる（幅は縦横比に比例）。行の高さを返す */
+  row(R, ids, x, yBottom, w, maxH) {
+    const as = ids.map((id) => clamp(aspectOf(R, id), 0.6, 1.8));
+    const h = Math.min(maxH, (w - CG * (ids.length - 1)) / as.reduce((a, b) => a + b, 0));
+    const ws = as.map((a) => a * h);
+    let cx = x + (w - ws.reduce((a, b) => a + b, 0) - CG * (ids.length - 1)) / 2;
+    ids.forEach((id, k) => { photo(R, id, cx, yBottom - h, ws[k], h); cx += ws[k] + CG; });
+    return h;
+  },
+
+  cover(R) {
+    const { g, T, page, trip } = R;
+    const id = page.mediaIds?.[0];
+    const head = page.subtitle || trip?.destination || page.title || trip?.title || '';
+    const name = page.title || trip?.title || '';
+    const lab = measureLabel(R, head, { size: 140, min: 56, maxW: PAGE_W - 240, padX: 0.42, padY: 0.34, padB: 0.5 });
+    const subSize = lab ? Math.round(clamp(lab.size * 0.4, 30, 52)) : 0;
+    let color = T.ink, top;
+    if (id) {
+      photo(R, id, 0, 0, PAGE_W, PAGE_H);
+      top = Math.round(PAGE_H * 0.15);
+      if (lab) {
+        // 枠のあたりが明るければ墨、暗ければ白。読みやすいよう、ごく薄いぼかしを敷く
+        const lum = regionLuma(R, PAGE_W / 2 - lab.w / 2, top, lab.w, lab.h);
+        const dark = lum > 0.58;
+        color = dark ? T.ink : T.white;
+        const cx = PAGE_W / 2, cy = top + lab.h / 2, r = lab.w * 0.8;
+        const grad = g.createRadialGradient(cx, cy, 0, cx, cy, r);
+        grad.addColorStop(0, dark ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.24)');
+        grad.addColorStop(1, dark ? 'rgba(255,255,255,0)' : 'rgba(0,0,0,0)');
+        g.fillStyle = grad; g.fillRect(cx - r, cy - r, r * 2, r * 2);
+      }
+      // 下に旅の名前と日付（写真の下側を少し暗くして白で）
+      const grad = g.createLinearGradient(0, PAGE_H - 320, 0, PAGE_H);
+      grad.addColorStop(0, 'rgba(0,0,0,0)'); grad.addColorStop(1, 'rgba(0,0,0,0.42)');
+      g.fillStyle = grad; g.fillRect(0, PAGE_H - 320, PAGE_W, 320);
+    } else {
+      top = Math.round(PAGE_H * 0.36 - (lab ? lab.h / 2 : 0));
+    }
+    if (lab) drawLabel(R, lab, PAGE_W / 2, top, { align: 'center', color, sub: 'trip', subSize }); // i18n-ok（飾りの英字）
+    const foot = id ? T.white : T.ink;
+    const range = rangeText(rangeOf(R));
+    if (name && name !== head) CLASSIC.small(R, name, PAGE_W / 2, PAGE_H - 112, 'center', 0.95, 28, PAGE_W - 200, foot);
+    if (range) CLASSIC.small(R, range, PAGE_W / 2, PAGE_H - 66, 'center', 0.8, 20, PAGE_W - 200, foot);
+  },
+
+  contents(R) {
+    const { g, T, page, trip } = R;
+    const lab = measureLabel(R, 'CONTENTS', { size: 40, maxW: CW });
+    drawLabel(R, lab, L, TOP);
+    const t = fit(R, 'head', page.title || trip?.title || '', { max: 52, min: 38, maxW: CW, maxLines: 2, track: 0.04, bal: true });
+    g.fillStyle = T.ink;
+    const last = drawLines(R, t, L, TOP + lab.h + 76 + t.size * ASC, t.size * 1.35);
+    CLASSIC.small(R, contentsSub(page, trip), L, last + 52, 'left', 0.6, 18, CW);
+    listRows(R, page.items || [], last + 120, {
+      num: (i) => { setFont(R, 'head', 34); g.fillStyle = rgba(T.ink, 0.85); return pad2(i + 1); },
+      rule: rgba(T.ink, 0.16), numX: L, textX: L + 110,
+    });
+  },
+
+  day(R) {
+    const { g, T, page } = R;
+    const id = page.mediaIds?.[0];
+    const title = dayTitle(page);
+    const labelText = title || (page.dayIndex ? `DAY ${page.dayIndex}` : page.title || page.meta?.label || '');
+    const dayTxt = title ? CLASSIC.dayHead(R) : dotDate(page.day);
+    const sub = page.subtitle && page.subtitle !== title ? page.subtitle : '';
+    const lab = measureLabel(R, labelText, { size: 88, min: 44, maxW: CIW - 40, padX: 0.36, padY: 0.3 });
+    if (id) {
+      const top = 92;
+      const lh = lab ? lab.h : 0;
+      if (lab) drawLabel(R, lab, PAGE_W / 2, top, { align: 'center' });
+      let y = top + lh;
+      if (dayTxt) { CLASSIC.small(R, dayTxt, PAGE_W / 2, y + 50, 'center', 0.6, 20, CIW); y += 50; }
+      y += 44;
+      photo(R, id, CM, y, CIW, CBOT - y);
+      return;
+    }
+    // 写真なし: ラベル・日付・サブタイトルのかたまりを天地中央に
+    const s = sub ? lines1(R, 'label', 26, sub, CW, 0.04, 2) : null;
+    const total = (lab ? lab.h : 0) + (dayTxt ? 60 : 0) + (s ? 70 + (s.lines.length - 1) * 26 * 1.8 : 0);
+    let y = Math.round((PAGE_H - total) / 2 - 30);
+    if (lab) { drawLabel(R, lab, PAGE_W / 2, y, { align: 'center' }); y += lab.h; }
+    if (dayTxt) { y += 60; CLASSIC.small(R, dayTxt, PAGE_W / 2, y, 'center', 0.6, 20, CW); }
+    if (s) { setFont(R, 'label', 26); g.fillStyle = rgba(T.ink, 0.75); drawLines(R, s, PAGE_W / 2, y + 70, 26 * 1.8, 'center'); }
+  },
+
+  photo1(R) {
+    const { page } = R;
+    const id = page.mediaIds?.[0];
+    if (page.variant === 'full') { photo(R, id, 0, 0, PAGE_W, PAGE_H); return; }
+    // 写真 1 枚を余白たっぷりに
+    const a = clamp(aspectOf(R, id), 0.66, 1.6);
+    const [w, h] = fitBox(a, 820, 940);
+    const x = (PAGE_W - w) / 2, y = Math.round((PAGE_H - h) / 2 - 36);
+    photo(R, id, x, y, w, h);
+    const cap = captionOf(R, id);
+    if (cap) CLASSIC.small(R, cap, PAGE_W / 2, y + h + 56, 'center', 0.6, 20, w);
+  },
+  photo2(R) {
+    const ids = (R.page.mediaIds || []).slice(0, 2);
+    const s = CLASSIC.photoLabel(R);
+    const a = ids.map((id) => clamp(aspectOf(R, id), 0.6, 1.8));
+    const area = CIH - (s ? C_BAND : 0);
+    if (a.length === 2 && a[0] + a[1] >= 2.4) { // 横長 2 枚は上下に
+      if (s) CLASSIC.band(R, s, CM, CM, CIW, C_BAND);
+      const h = (area - CG) / 2;
+      ids.forEach((id, k) => photo(R, id, CM, CBOT - area + k * (h + CG), CIW, h));
+      return;
+    }
+    // 縦長・正方形は同じ高さで横に並べ、下に揃える。上の余白にラベル
+    const rowH = Math.min(area, (CIW - CG) / ((a[0] || 1) + (a[1] || 1)));
+    if (s) {
+      CLASSIC.row(R, ids, CM, CBOT, CIW, rowH);
+      CLASSIC.band(R, s, CM, CM, CIW, CIH - rowH - CG);
+    } else {
+      CLASSIC.row(R, ids, CM, CBOT - (CIH - rowH) / 2, CIW, rowH);
+    }
+  },
+  photo3(R) {
+    const ids = R.page.mediaIds || [];
+    const s = CLASSIC.photoLabel(R);
+    const w = (CIW - CG) / 2;
+    if (R.page.variant === 'tallLeft') {
+      // 左に縦長 1 枚、右の列の上にラベル・下に 2 枚
+      photo(R, ids[0], CM, CM, w, CIH);
+      const x = CM + w + CG, top = CM + (s ? C_BAND : 0), h = (CBOT - top - CG) / 2;
+      if (s) CLASSIC.band(R, s, x, CM, w, C_BAND, { center: true });
+      photo(R, ids[1], x, top, w, h); photo(R, ids[2], x, top + h + CG, w, h);
+      return;
+    }
+    const top = CM + (s ? C_BAND : 0), area = CBOT - top;
+    if (s) CLASSIC.band(R, s, CM, CM, CIW, C_BAND);
+    const th = Math.round((area - CG) * 0.54), bh = area - CG - th;
+    photo(R, ids[0], CM, top, CIW, th);
+    photo(R, ids[1], CM, top + th + CG, w, bh); photo(R, ids[2], CM + w + CG, top + th + CG, w, bh);
+  },
+  photo4(R) {
+    const ids = R.page.mediaIds || [];
+    const s = CLASSIC.photoLabel(R);
+    const top = CM + (s ? C_BAND : 0);
+    if (s) CLASSIC.band(R, s, CM, CM, CIW, C_BAND);
+    const w = (CIW - CG) / 2, h = (CBOT - top - CG) / 2;
+    [0, 1, 2, 3].forEach((k) => photo(R, ids[k], CM + (k % 2) * (w + CG), top + Math.floor(k / 2) * (h + CG), w, h));
+  },
+
+  journal(R) {
+    const { g, T, page } = R;
+    const id = page.mediaIds?.[0], meta = page.meta || {};
+    const body = page.text || '';
+    const metaY = BOT - 4;
+    let top;
+    if (id) {
+      const ph = 600;
+      photo(R, id, CM, CM, CIW, ph);
+      top = CM + ph + 72;
+      if (meta.place) {
+        const lab = measureLabel(R, meta.place, { size: 40, maxW: CW });
+        drawLabel(R, lab, L, top); top += lab.h + 60;
+      }
+    } else {
+      const lab = measureLabel(R, meta.place || 'JOURNAL', { size: 48, maxW: CW });
+      drawLabel(R, lab, L, TOP);
+      top = TOP + lab.h + 100;
+    }
+    const t = fitBody(R, body, CW, metaY - 80 - top, 44, 32, 1.8, 'label');
+    const bh = (t.lines.length - 1) * t.size * 1.8 + t.size;
+    if (!id) top += Math.max(0, (metaY - 80 - top - bh) * 0.35);
+    g.fillStyle = T.ink;
+    drawLines(R, t, L, top + t.size * ASC, t.size * 1.8);
+    hline(g, L, R_, metaY - 44, rgba(T.ink, 0.2), 1);
+    CLASSIC.small(R, [CLASSIC.dayHead(R), meta.time, moodLabel(meta)].filter(Boolean).join('  ·  '), L, metaY, 'left', 0.6, 18, CW);
+  },
+
+  route(R) {
+    const { g, T, page } = R;
+    const lab = measureLabel(R, firstPlace(R.place) || 'ROUTE', { size: 44, maxW: CW * 0.62 });
+    drawLabel(R, lab, L, TOP);
+    CLASSIC.small(R, CLASSIC.dayHead(R), R_, TOP + lab.h / 2 + 7, 'right', 0.55, 18, CW * 0.34);
+    const t = fit(R, 'head', page.title || tt('この日のルート'), { max: 52, min: 38, maxW: CW, maxLines: 2, track: 0.04, bal: true });
+    g.fillStyle = T.ink;
+    const last = drawLines(R, t, L, TOP + lab.h + 80 + t.size * ASC, t.size * 1.35);
+    routeList(R, page.items || [], last + 100, {
+      timeRole: 'label', timeSize: 22, titleSize: 30, placeSize: 20, dotX: L + 150, dotR: 7,
+      line: rgba(T.ink, 0.35), lineW: 1.5, dot: (i, x, y) => {
+        g.beginPath(); g.arc(x, y, 7, 0, Math.PI * 2);
+        if (i === 0) { g.fillStyle = T.ink; g.fill(); } else { g.fillStyle = T.paper; g.fill(); g.strokeStyle = T.ink; g.lineWidth = 2; g.stroke(); }
+      },
+    });
+  },
+
+  summary(R) {
+    const { g, T, page, trip } = R;
+    const ids = (page.mediaIds || []).filter(Boolean).slice(0, 2);
+    const st = statList(page.stats, trip);
+    const days = page.stats?.days || tripDays(trip);
+    const lab = measureLabel(R, 'THE END', { size: 40, maxW: CW });
+    const t = fit(R, 'head', page.title || (days ? tt('{n}日間の旅、おしまい。', { n: days }) : tt('旅のおわりに')), { max: 52, min: 38, maxW: CW, maxLines: 2, track: 0.04, bal: true });
+    const rows = Math.ceil(st.length / 2);
+    let y;
+    if (ids.length) {
+      const ph = ids.length === 2 ? 440 : 480, w = ids.length === 2 ? (CIW - CG) / 2 : CIW;
+      ids.forEach((id, k) => photo(R, id, CM + k * (w + CG), CM, w, ph));
+      y = CM + ph + 72;
+    } else {
+      const bh = lab.h + 70 + (t.lines.length - 1) * t.size * 1.35 + t.size + 70 + rows * 200;
+      y = Math.max(TOP, Math.round((TOP + BOT) / 2 - bh / 2 - 30));
+    }
+    drawLabel(R, lab, L, y);
+    g.fillStyle = T.ink;
+    const last = drawLines(R, t, L, y + lab.h + 70 + t.size * ASC, t.size * 1.35);
+    statGrid(R, st, last + 70, ids.length ? BOT : last + 70 + rows * 200, {
+      rule: rgba(T.ink, 0.2),
+      draw: (s, i, x, yy, w, rh) => {
+        CLASSIC.small(R, s.label, x, yy + 44, 'left', 0.6, 18, w);
+        g.fillStyle = T.ink;
+        valueText(R, s, x, yy + 44 + Math.min(104, rh - 50), w, 'head', 76, 28);
+      },
+    });
+  },
+
+  back(R) {
+    const { page } = R;
+    const id = page.mediaIds?.[0];
+    if (id) photo(R, id, (PAGE_W - 420) / 2, 320, 420, 420);
+    const lab = measureLabel(R, 'TRAVEL MEMORY', { size: 36, maxW: CW, padX: 0.42, padY: 0.34, padB: 0.5 });
+    drawLabel(R, lab, PAGE_W / 2, 1010, { align: 'center', sub: 'trip', subSize: 22 }); // i18n-ok（飾りの英字）
+    CLASSIC.small(R, backDate(R), PAGE_W / 2, BOT - 4, 'center', 0.55, 18);
+  },
+};
+
 // ============================================================ 共通パーツ
 function contentsSub(page, trip) {
   if (page.subtitle) return page.subtitle;
@@ -1453,8 +1810,23 @@ function statGrid(R, st, y0, y1, o) {
 }
 
 // ============================================================ 公開 API
-const DRAW = { film: FILM, magazine: MAG, pop: POP };
+const DRAW = { classic: CLASSIC, film: FILM, magazine: MAG, pop: POP };
 const INTERIOR_SKIP = new Set(['cover', 'back']);
+/** 日の扉の見出し（地名）。無ければ DAY n / 出発前などの見出し */
+function openerLabel(p) { return dayTitle(p) || (p.dayIndex ? `DAY ${p.dayIndex}` : p.title || p.meta?.label || ''); }
+/** そのページが属する章の地名: 直前の日の扉の見出し（ctx.pages が無ければ page.meta.place） */
+function placeFor(page, pages) {
+  if (!page) return '';
+  if (page.type === 'day') return openerLabel(page);
+  if (page.type === 'journal' && page.meta?.place) return page.meta.place;
+  const i = Array.isArray(pages) ? pages.findIndex((p) => p?.id === page.id) : -1;
+  for (let j = i - 1; j >= 0; j--) {
+    const p = pages[j];
+    if (p?.type === 'day') return openerLabel(p);
+    if (p?.type === 'cover' || p?.type === 'contents') break;
+  }
+  return page.meta?.place || '';
+}
 
 export async function renderPage(canvas, page, ctx = {}) {
   const scale = ctx.scale || 1;
@@ -1477,6 +1849,7 @@ export async function renderPage(canvas, page, ctx = {}) {
   const R = {
     g, T, page: page || {}, trip: ctx.trip || {}, scale, num, count: ctx.pageCount || 1,
     accent: T.accents ? T.accents[(num + 1) % 2] : T.accent,
+    place: placeFor(page, ctx.pages), // その章の地名（クラシックのラベル用）
     img: (id) => imgs.get(id) || null,
     media: (id) => mediaById.get(id) || null,
     focus: (id) => { const f = page?.focus?.[id]; return Array.isArray(f) && f.length === 2 ? [clamp(+f[0] || 0, 0, 1), clamp(+f[1] || 0, 0, 1)] : [0.5, 0.5]; },

@@ -213,7 +213,8 @@ export function planMovie({ trip, tripDays = [], media, plans = [], entries = []
   const stats = { nDays, nSpots: spots.size, nPhotos, nVideos, nDaysWithMedia: daysWithMedia.length };
 
   const settings = {
-    aspect, style: mood,
+    // 文字の見た目: ポップ（既定の雰囲気）は上品な標準スタイルで。しっとり・元気はそれぞれのスタイル
+    aspect, style: mood === 'pop' ? '' : mood,
     titleOn: true, titleText: titleText || trip?.title || '',
     endOn: true, endText: [tr('また行こう！'), statsLine(stats)].filter(Boolean).join('\n'),
     bgmVolume: 0.6, keepAudio: true, videoVolume: mood === 'calm' ? 0.5 : 0.8,

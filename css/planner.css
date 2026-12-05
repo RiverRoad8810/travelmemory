@@ -1,33 +1,8 @@
 /* ===== 旅行計画ビュー ===== */
-:root {
-  --pl-cat-sight: #2e9bff;
-  --pl-cat-food: #f04e2a;
-  --pl-cat-move: #8b5cf6;
-  --pl-cat-stay: #12b5a0;
-  --pl-cat-shop: #ff4fa3;
-  --pl-cat-other: #8a84a3;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --pl-cat-sight: #5cb3ff; --pl-cat-food: #ff7a59; --pl-cat-move: #a78bfa;
-    --pl-cat-stay: #3ddcc4; --pl-cat-shop: #ff7cbf; --pl-cat-other: #aaa3c7;
-  }
-}
-:root[data-theme="dark"] {
-  --pl-cat-sight: #5cb3ff; --pl-cat-food: #ff7a59; --pl-cat-move: #a78bfa;
-  --pl-cat-stay: #3ddcc4; --pl-cat-shop: #ff7cbf; --pl-cat-other: #aaa3c7;
-}
-.pl-cat-sight { --cat: var(--pl-cat-sight); }
-.pl-cat-food  { --cat: var(--pl-cat-food); }
-.pl-cat-move  { --cat: var(--pl-cat-move); }
-.pl-cat-stay  { --cat: var(--pl-cat-stay); }
-.pl-cat-shop  { --cat: var(--pl-cat-shop); }
-.pl-cat-other { --cat: var(--pl-cat-other); }
-
-/* カテゴリのアイコンタイル（モーダル内でも使うので .view-plan に限定しない） */
-.pl-tile { display: inline-grid; place-items: center; width: 34px; height: 34px; flex-shrink: 0; border-radius: 12px;
-  color: var(--cat, var(--muted)); background: color-mix(in srgb, var(--cat, var(--muted)) 16%, transparent); }
-.pl-tile.sm { width: 24px; height: 24px; border-radius: 8px; }
+/* カテゴリは色分けせず、ゴールドの線画アイコン（細い円の中）で表す。区別はアイコンとラベルで行う */
+.pl-tile { display: inline-grid; place-items: center; width: 34px; height: 34px; flex-shrink: 0; border-radius: 50%;
+  color: var(--accent); background: var(--surface); border: 1px solid var(--ink-line); }
+.pl-tile.sm { width: 24px; height: 24px; border: none; background: transparent; }
 .pl-tile .icon { display: block; }
 
 /* ---- レイアウト ---- */
@@ -41,61 +16,65 @@
 .pl-share-btn { min-height: 44px; }
 
 /* ---- その日のルート（Google マップ） ---- */
-.pl-route { display: flex; align-items: center; flex-wrap: wrap; gap: 0 12px; padding: 4px 16px 8px; border-top: 1px dashed var(--border); }
-.pl-route-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--sky-text); font-weight: 800; font-size: 14px; }
+.pl-route { display: flex; align-items: center; flex-wrap: wrap; gap: 0 12px; padding: 4px 16px 8px; border-top: 1px solid var(--border); }
+.pl-route-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--accent); font-weight: 700; font-size: 14px; }
 .pl-route-link:hover { text-decoration: underline; }
 .pl-route .hint { font-size: 12px; }
 
 /* ---- 日 ---- */
-.pl-days { display: flex; flex-direction: column; gap: 16px; }
+.pl-days { display: flex; flex-direction: column; gap: 18px; }
 .pl-day { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
-.pl-day.today { border-color: var(--accent); }
-.pl-day-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 8px 10px 16px;
-  background: var(--surface-2); border-bottom: 1px solid var(--border); }
+.pl-day.today { border-color: color-mix(in srgb, var(--gold) 70%, var(--border)); }
+.pl-day-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 52px; padding: 12px 16px;
+  border-bottom: 1px solid var(--border); }
 .pl-day.today .pl-day-head { background: var(--accent-2); }
-.pl-day.undated .pl-day-head { background: transparent; }
-.pl-day-title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }
-.pl-day-title strong { font-size: 16px; }
-.pl-day-title .muted { font-size: 14px; }
-.pl-day-head { min-height: 48px; padding-right: 16px; }
-.pl-day-cost { font-size: 13px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; flex-shrink: 0; }
-.pl-empty { background: var(--surface); border: 2px dashed var(--border); border-radius: var(--radius); }
+.pl-day-title { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; min-width: 0; }
+.pl-day-title .frame-label { color: var(--accent); font-size: 11px; padding: 2px 10px; }
+.pl-day-date { font-family: var(--serif); font-weight: 500; font-size: 18px; letter-spacing: .02em; font-variant-numeric: lining-nums; }
+.pl-day-sub { font-size: 13px; }
+.pl-day-cost { font-family: var(--serif); font-size: 15px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums lining-nums; flex-shrink: 0; }
+.pl-empty { background: var(--surface); border: 1px dashed var(--ink-line); border-radius: var(--radius); }
 .pl-empty .empty { padding: 40px 16px; }
 .pl-day-empty { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 52px; padding: 14px 16px;
   border: none; background: transparent; color: var(--muted); font: inherit; font-size: 14px; cursor: pointer; }
 .pl-day-empty:hover { color: var(--accent); background: var(--accent-2); }
 
-/* ---- 予定アイテム ---- */
-.pl-items { list-style: none; margin: 0; padding: 0; }
-.pl-item { position: relative; display: grid; grid-template-columns: 44px 44px 34px minmax(0, 1fr); align-items: start; gap: 4px 8px;
-  padding: 8px 14px 8px 6px; border-top: 1px solid var(--border); cursor: pointer; }
-.pl-item:first-child { border-top: none; }
+/* ---- 予定アイテム（時刻 + ゴールドの線でつないだアイコンのタイムライン） ---- */
+.pl-items { list-style: none; margin: 0; padding: 6px 0; }
+.pl-item { --pl-line-x: 127px; /* 6 + 44 + 8 + 44 + 8 + 17（タイル列の中心） */
+  position: relative; display: grid; grid-template-columns: 44px 44px 34px minmax(0, 1fr); align-items: start; gap: 4px 8px;
+  padding: 10px 14px 10px 6px; cursor: pointer; }
+.pl-item::before { content: ""; position: absolute; left: var(--pl-line-x); top: 0; bottom: 0; width: 1px;
+  background: color-mix(in srgb, var(--gold) 55%, transparent); pointer-events: none; }
+.pl-item:first-child::before { top: 27px; }
+.pl-item:last-child::before { bottom: auto; height: 27px; }
+.pl-item:only-child::before { display: none; }
 .pl-item:hover { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+.pl-tile-wrap { position: relative; z-index: 1; display: flex; }
 .pl-check { display: grid; place-items: center; width: 44px; height: 44px; margin-top: -5px; border-radius: 50%; cursor: pointer; }
 .pl-check:hover { background: var(--surface-2); }
-.pl-check input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); cursor: pointer; }
-.pl-time { font-weight: 800; font-size: 14px; line-height: 34px; font-variant-numeric: tabular-nums; color: var(--text); }
-.pl-time.none { color: var(--muted); font-weight: 600; }
-.pl-tile-wrap { display: flex; }
+.pl-check input { width: 20px; height: 20px; margin: 0; accent-color: var(--gold); cursor: pointer; }
+.pl-time { font-family: var(--serif); font-weight: 500; font-size: 15px; line-height: 34px; font-variant-numeric: tabular-nums lining-nums; color: var(--text); }
+.pl-time.none { color: var(--muted); }
 .pl-body { min-width: 0; min-height: 34px; display: flex; flex-direction: column; justify-content: center; border-radius: 8px; }
-.pl-body:focus-visible { outline: 3px solid color-mix(in srgb, var(--sky) 50%, transparent); outline-offset: 2px; }
-.pl-title { font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.pl-body:focus-visible { outline: 2px solid color-mix(in srgb, var(--gold) 70%, transparent); outline-offset: 2px; }
+.pl-title { font-size: 15px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
 .pl-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 12px; margin-top: 2px; font-size: 13px; color: var(--muted); }
 .pl-place { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .pl-maplink { display: inline-flex; align-items: center; min-height: 32px; color: var(--accent); font-weight: 700; white-space: nowrap; }
 .pl-maplink:hover { text-decoration: underline; }
-.pl-cost { font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.pl-cost { font-family: var(--serif); font-weight: 500; color: var(--text); font-variant-numeric: tabular-nums lining-nums; }
 .pl-memo { margin-top: 2px; font-size: 13px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .pl-item.done .pl-title, .pl-item.done .pl-time { text-decoration: line-through; color: var(--muted); }
 .pl-item.done .pl-tile, .pl-item.done .pl-meta, .pl-item.done .pl-memo { opacity: .55; }
 
 /* ---- 予定モーダル（body 直下に出るので .view-plan に依存しない） ---- */
 .pl-cat-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.pl-cat-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 4px 12px 4px 6px; border-radius: 999px;
-  border: 2px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+.pl-cat-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 4px 14px 4px 8px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
 .pl-cat-chip { max-width: 100%; text-align: left; }
 .pl-cat-chip:hover { background: var(--surface-2); }
-.pl-cat-chip.on { border-color: var(--ink-line); background: color-mix(in srgb, var(--cat) 14%, var(--surface)); }
+.pl-cat-chip.on { border-color: var(--accent); background: var(--accent-2); }
 .pl-order-btns { display: flex; gap: 8px; }
 .pl-order-btns .btn { min-height: 44px; flex: 1 1 0; }
 
@@ -103,19 +82,19 @@
 .pl-card { display: flex; flex-direction: column; gap: 12px; }
 .pl-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; margin: -4px -6px -4px 0; }
 .pl-icon-btn { width: 44px; height: 44px; margin: -6px 0; color: var(--muted); }
-.pl-card-head h3 { font-size: 16px; }
-.pl-bar { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
-.pl-bar-fill { height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width .3s ease; }
+.pl-card-head h3 { font-size: 17px; }
+.pl-bar { height: 4px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.pl-bar-fill { height: 100%; width: 0; border-radius: inherit; background: var(--gold); transition: width .3s ease; }
 .pl-bar.over .pl-bar-fill { background: var(--danger); }
-.pl-bar.complete .pl-bar-fill { background: var(--accent); }
+.pl-bar.complete .pl-bar-fill { background: var(--gold); }
 
 /* ---- 予算 ---- */
 .pl-budget.over { border-color: color-mix(in srgb, var(--danger) 50%, var(--border)); }
 .pl-budget-figures { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 .pl-budget-figures > div { display: flex; flex-direction: column; min-width: 0; }
 .pl-budget-figures small { font-size: 12px; }
-.pl-budget-figures strong { font-variant-numeric: tabular-nums; }
-.pl-big { font-size: 24px; line-height: 1.2; }
+.pl-budget-figures strong { font-family: var(--serif); font-weight: 500; font-size: 17px; font-variant-numeric: tabular-nums lining-nums; }
+.pl-budget-figures strong.pl-big { font-size: 28px; line-height: 1.2; }
 .pl-right { text-align: right; align-items: flex-end; }
 .pl-budget-status { font-size: 13px; color: var(--muted); }
 .pl-budget-status.over { display: flex; align-items: center; gap: 6px; color: var(--danger); font-weight: 700; }
@@ -125,23 +104,23 @@
 .pl-note { font-size: 13px; }
 .pl-breakdown { list-style: none; margin: 0; padding: 12px 0 0; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
 .pl-bd-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
-.pl-bd-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
-.pl-bd-sum { font-weight: 600; font-variant-numeric: tabular-nums; }
-.pl-bd-bar { height: 6px; margin-top: 4px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
-.pl-bd-bar > div { height: 100%; border-radius: inherit; background: var(--cat); }
+.pl-bd-name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.pl-bd-sum { font-family: var(--serif); font-weight: 500; font-size: 14px; font-variant-numeric: tabular-nums lining-nums; }
+.pl-bd-bar { height: 2px; margin-top: 5px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.pl-bd-bar > div { height: 100%; border-radius: inherit; background: var(--gold); }
 
 /* ---- 持ち物 ---- */
-.pl-count { font-size: 13px; font-weight: 700; color: var(--muted); padding-right: 6px; font-variant-numeric: tabular-nums; }
+.pl-count { font-family: var(--serif); font-size: 15px; font-weight: 500; color: var(--muted); padding-right: 6px; font-variant-numeric: tabular-nums lining-nums; }
 .pl-count.complete { color: var(--accent); }
 .pl-pack-add { display: flex; gap: 8px; }
 .pl-pack-add input { flex: 1; min-width: 0; }
 .pl-add-btn { width: 48px; min-height: 44px; padding: 0; flex-shrink: 0; }
 .pl-pack-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .pl-pack-item { display: flex; align-items: center; gap: 2px; border-radius: var(--radius-sm); }
-.pl-pack-item + .pl-pack-item { border-top: 1px dashed var(--border); }
+.pl-pack-item + .pl-pack-item { border-top: 1px solid var(--border); }
 .pl-pack-item:hover { background: var(--surface-2); }
 .pl-pack-item label { flex: 1; min-width: 0; min-height: 48px; display: flex; align-items: center; gap: 12px; padding: 6px 4px 6px 8px; cursor: pointer; }
-.pl-pack-item input { width: 22px; height: 22px; margin: 0; flex-shrink: 0; accent-color: var(--accent); cursor: pointer; }
+.pl-pack-item input { width: 20px; height: 20px; margin: 0; flex-shrink: 0; accent-color: var(--gold); cursor: pointer; }
 .pl-pack-item span { overflow-wrap: anywhere; font-size: 15px; }
 .pl-pack-item.checked span { text-decoration: line-through; color: var(--muted); }
 /* 削除は控えめに（44px のタップ領域は確保） */
@@ -160,8 +139,9 @@
 }
 @media (max-width: 760px) {
   .pl-layout { grid-template-columns: minmax(0, 1fr); }
-  .pl-item { grid-template-columns: 44px 40px 34px minmax(0, 1fr); gap: 4px 6px; padding-right: 12px; }
-  .pl-time { font-size: 13px; }
+  .pl-item { --pl-line-x: 119px; /* 6 + 44 + 6 + 40 + 6 + 17 */
+    grid-template-columns: 44px 40px 34px minmax(0, 1fr); gap: 4px 6px; padding-right: 12px; }
+  .pl-time { font-size: 14px; }
 }
 @media (hover: none) {
   .pl-pack-item .pl-del { opacity: .6; }

@@ -2,12 +2,51 @@
 import { mediaURL } from '../../db.js';
 import { t as tr, lang, cjkFallback } from '../../i18n.js';
 
-// テロップのフォント。同梱の丸ゴシックは日本語の字形・文字だけなので、
-// 中国語・韓国語では端末の中国語/韓国語フォントを先にする（簡体字・ハングルの欠けや日本字形を避ける）
-const JA_ROUNDED = '"M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI"';
-export const FONT = /^(zh|ko)/.test(lang)
-  ? `${cjkFallback('sans').slice(2)}, system-ui, sans-serif`
-  : `${JA_ROUNDED}${cjkFallback('sans')}, system-ui, sans-serif`;
+// ---------------- テロップのフォント ----------------
+// 同梱の明朝（Shippori Mincho 500）と細身のゴシック（Zen Kaku Gothic New 500/700）を使う。
+// 同梱フォントは日本語の字形・文字だけなので、中国語・韓国語では英数字だけに使い（unicode-range 付きの別名
+// "TM Latin" / "TM Serif Latin"。css/style.css と同じ名前）、漢字・ハングルは端末のフォントで描く。
+const LATIN_ONLY = /^(zh|ko)/.test(lang);
+const LATIN_RANGE = 'U+0000-024F, U+2000-206F, U+20AC, U+2122';
+const FACES = [
+  { family: 'Shippori Mincho', latin: 'TM Serif Latin', weight: 500, file: 'ShipporiMincho-500.woff2' },
+  { family: 'Zen Kaku Gothic New', latin: 'TM Latin', weight: 500, file: 'ZenKakuGothicNew-500.woff2' },
+  { family: 'Zen Kaku Gothic New', latin: 'TM Latin', weight: 700, file: 'ZenKakuGothicNew-700.woff2' },
+];
+export const SERIF = LATIN_ONLY
+  ? `"TM Serif Latin"${cjkFallback('serif')}, serif`
+  : `"Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP"${cjkFallback('serif')}, serif`;
+export const SANS = LATIN_ONLY
+  ? `"TM Latin"${cjkFallback('sans')}, system-ui, sans-serif`
+  : `"Zen Kaku Gothic New", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI"${cjkFallback('sans')}, system-ui, sans-serif`;
+/** 互換: 既定のテロップ書体（ゴシック） */
+export const FONT = SANS;
+
+let fontsReady = null;
+/** canvas 用に同梱フォントを読み込む（FontFace。読み込めなくても描画は止めない） */
+export function loadFonts() {
+  if (fontsReady) return fontsReady;
+  const within = (p, ms = 5000) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
+  fontsReady = Promise.all(FACES.map(async (f) => {
+    const fam = LATIN_ONLY ? f.latin : f.family;
+    try {
+      if (typeof FontFace !== 'function' || !document.fonts) return;
+      const has = [...document.fonts].some((ff) => ff.family.replace(/["']/g, '') === fam
+        && String(ff.weight) === String(f.weight) && ff.status !== 'error');
+      if (!has) {
+        const url = new URL(`../../../fonts/${f.file}`, import.meta.url);
+        const desc = { weight: String(f.weight), style: 'normal' };
+        if (LATIN_ONLY) desc.unicodeRange = LATIN_RANGE;
+        const face = new FontFace(fam, `url("${url.href}") format("woff2")`, desc);
+        document.fonts.add(face);
+        await within(face.load());
+      }
+      await within(document.fonts.load(`${f.weight} 32px "${fam}"`, LATIN_ONLY || lang === 'en' ? 'Aa1' : '旅あA1')); // i18n-ok（フォントの見本）
+    } catch (e) { console.warn('[vlog] font', fam, e); }
+  }));
+  return fontsReady;
+}
+
 /** 縦横比 → 出力解像度 */
 export const ASPECTS = { '16:9': [1280, 720], '9:16': [720, 1280], '1:1': [720, 720] };
 export const FADE = 0.6;        // クロスフェード秒
@@ -21,16 +60,42 @@ export const DEFAULT_SETTINGS = {
   titleOn: true, titleText: '',
   endOn: true, endText: tr('Thanks for watching!\nご覧いただきありがとうございました'),
   bgmVolume: 0.5, keepAudio: true, videoVolume: 1,
-  style: '',   // テキストの見た目: '' = 標準 / 'pop' / 'calm' / 'genki'（思い出ムービーの雰囲気）
+  style: '',   // テキストの見た目: '' = 標準（上品な明朝） / 'calm' / 'pop' / 'genki'
 };
 
-/** 雰囲気ごとの配色（アプリのコーラル・空色・お日さま黄色・インク） */
-const INK = '#2a2440', CORAL = '#f04e2a', SKY = '#2e9bff', SUN = '#ffc93c';
-export const STYLES = {
-  pop:   { card: [CORAL, '#ff8a5c'], cardText: '#fff', accent: SUN, capBg: '#fff', capText: INK, capLine: CORAL, dots: SUN },
-  calm:  { card: [INK, '#3d4f7a'], cardText: '#fff', accent: SKY, capBg: null, capText: '#fff', capLine: null, dots: SKY },
-  genki: { card: [SUN, '#ffb020'], cardText: INK, accent: CORAL, capBg: SUN, capText: INK, capLine: INK, dots: CORAL },
+/**
+ * 文字のスタイル（canvas に焼き込むので色は固定値）。
+ * 標準・しっとり = 明朝の見出し＋金の細い線＋控えめな影。ポップ・元気 = ピル型のキャプション（選択肢として残す）
+ */
+const IVORY = '#f4ede0', INK = '#1d1b18', GOLD = '#d6b878';
+const LOOKS = {
+  '': {
+    card: ['#141518', '#26231d'], cardText: IVORY, sub: 'rgba(244,237,224,0.86)', accent: GOLD, frame: 'rgba(214,184,120,0.55)',
+    head: { font: 'serif', weight: 500, track: 0.12 }, subFont: { font: 'sans', weight: 500, track: 0.14 },
+    cap: { font: 'sans', weight: 500, size: 0.046, track: 0.06 },
+  },
+  calm: {
+    card: ['#0f1316', '#1e2830'], cardText: IVORY, sub: 'rgba(244,237,224,0.8)', accent: '#cdb894', frame: null,
+    head: { font: 'serif', weight: 500, track: 0.18 }, subFont: { font: 'serif', weight: 500, track: 0.16 },
+    cap: { font: 'serif', weight: 500, size: 0.048, track: 0.1 },
+  },
+  pop: {
+    card: ['#b9694b', '#d48b68'], cardText: '#fffaf0', sub: '#fffaf0', accent: '#f3dca6', dots: '#f3dca6',
+    head: { font: 'sans', weight: 700, track: 0.04 }, subFont: { font: 'sans', weight: 700, track: 0.04 },
+    cap: { font: 'sans', weight: 700, size: 0.05, track: 0.02, pill: true, bg: '#fffaf0', text: INK, line: '#b9694b' },
+  },
+  genki: {
+    card: ['#d9b062', '#c08f3a'], cardText: INK, sub: INK, accent: '#fffaf0', dots: '#fffaf0',
+    head: { font: 'sans', weight: 700, track: 0.04 }, subFont: { font: 'sans', weight: 700, track: 0.04 },
+    cap: { font: 'sans', weight: 700, size: 0.05, track: 0.02, pill: true, bg: '#e2c27a', text: INK, line: INK },
+  },
 };
+const lookOf = (key) => LOOKS[key] || LOOKS[''];
+const famOf = (kind) => (kind === 'serif' ? SERIF : SANS);
+/** 字間（em）。canvas の letterSpacing が使えない環境では付けない */
+function setTracking(ctx, em, fs) {
+  if ('letterSpacing' in ctx) ctx.letterSpacing = em ? `${Math.round(em * fs * 10) / 10}px` : '0px';
+}
 
 /** テキストだけのクリップ（日付カードなど）か */
 export const isTextClip = (c) => c?.kind === 'text';
@@ -120,17 +185,18 @@ export function wrapLines(ctx, text, maxW, maxLines = 4) {
  * 文字を測って、maxLines 行に収まるまで文字サイズを縮める（英語など長い文向け。最小は size × min）。
  * ctx.font を決まったサイズに設定して { fs, lines } を返す
  */
-function fitText(ctx, text, maxW, maxLines, size, weight, min = 0.62) {
+function fitText(ctx, text, maxW, maxLines, size, weight, min = 0.62, family = SANS, track = 0) {
   let fs = size;
+  const apply = () => { ctx.font = `${weight} ${fs}px ${family}`; setTracking(ctx, track, fs); };
   for (let i = 0; i < 8; i++) {
-    ctx.font = `${weight} ${fs}px ${FONT}`;
+    apply();
     const all = wrapLines(ctx, text, maxW, Infinity);
     // 行数が収まり、単語の途中で折れていない（＝1 語が幅を超えていない）なら確定
     const wordTooLong = (String(text).match(WORD) || []).some((w) => ctx.measureText(w).width > maxW);
     if ((all.length <= maxLines && !wordTooLong) || fs <= Math.ceil(size * min)) break;
     fs = Math.max(Math.ceil(size * min), Math.round(fs * 0.9));
   }
-  ctx.font = `${weight} ${fs}px ${FONT}`;
+  apply();
   return { fs, lines: wrapLines(ctx, text, maxW, maxLines) };
 }
 
@@ -145,39 +211,47 @@ function drawCover(ctx, src, sw, sh, W, H, zoom = 1, panX = 0, panY = 0) {
   ctx.drawImage(src, dx, dy, dw, dh);
 }
 
-function drawCaption(ctx, text, pos, W, H, alpha, style) {
+/** 字間を付けた文字は右に余白が付くので、中央揃えのときは半分ずらす */
+function fillCentered(ctx, text, x, y, track, fs) {
+  ctx.fillText(text, x + ('letterSpacing' in ctx ? (track * fs) / 2 : 0), y);
+}
+
+/** 写真の上のキャプション: 標準・しっとり = 文字だけ（やわらかい影と下の薄いグラデーション）/ ポップ・元気 = ピル */
+function drawCaption(ctx, text, pos, W, H, alpha, styleKey) {
   if (!text || !text.trim() || alpha <= 0) return;
-  const st = STYLES[style];
-  if (st) { drawStyledCaption(ctx, text, pos, W, H, alpha, st); return; }
+  const L = lookOf(styleKey);
+  if (L.cap.pill) { drawPillCaption(ctx, text, pos, W, H, alpha, L); return; }
   const base = Math.min(W, H);
+  const C = L.cap;
   ctx.save();
-  const { fs, lines } = fitText(ctx, text.trim(), W * 0.82, 3, Math.round(base * 0.052), 700);
-  const lh = fs * 1.38;
-  const padX = fs * 0.75, padY = fs * 0.5;
-  const tw = Math.max(...lines.map((l) => ctx.measureText(l).width));
-  const bw = tw + padX * 2, bh = lines.length * lh + padY * 2;
-  const margin = H * 0.07;
+  const { fs, lines } = fitText(ctx, text.trim(), W * 0.82, 3, Math.round(base * C.size), C.weight, 0.62, famOf(C.font), C.track);
+  const lh = fs * 1.6;
+  const bh = lines.length * lh;
+  const margin = H * 0.08;
   const y = pos === 'top' ? margin : pos === 'middle' ? (H - bh) / 2 : H - margin - bh;
-  const x = (W - bw) / 2;
   ctx.globalAlpha *= alpha;
-  ctx.fillStyle = 'rgba(0,0,0,0.5)';
-  roundRect(ctx, x, y, bw, bh, fs * 0.5);
-  ctx.fill();
-  ctx.fillStyle = '#fff';
+  // 読みやすさのための薄いグラデーション（箱は敷かない）
+  const band = bh + margin * 2 + H * 0.06;
+  let g;
+  if (pos === 'top') { g = ctx.createLinearGradient(0, 0, 0, band); g.addColorStop(0, 'rgba(8,8,10,0.5)'); g.addColorStop(1, 'rgba(8,8,10,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, band); }
+  else if (pos === 'middle') { const t0 = (H - band) / 2; g = ctx.createLinearGradient(0, t0, 0, t0 + band); g.addColorStop(0, 'rgba(8,8,10,0)'); g.addColorStop(0.5, 'rgba(8,8,10,0.38)'); g.addColorStop(1, 'rgba(8,8,10,0)'); ctx.fillStyle = g; ctx.fillRect(0, t0, W, band); }
+  else { g = ctx.createLinearGradient(0, H - band, 0, H); g.addColorStop(0, 'rgba(8,8,10,0)'); g.addColorStop(1, 'rgba(8,8,10,0.55)'); ctx.fillStyle = g; ctx.fillRect(0, H - band, W, band); }
+  ctx.fillStyle = IVORY;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.shadowColor = 'rgba(0,0,0,0.65)';
-  ctx.shadowBlur = fs * 0.25;
-  ctx.shadowOffsetY = Math.max(1, fs * 0.05);
-  lines.forEach((l, i) => ctx.fillText(l, W / 2, y + padY + lh * (i + 0.5)));
+  ctx.shadowColor = 'rgba(0,0,0,0.55)';
+  ctx.shadowBlur = fs * 0.35;
+  ctx.shadowOffsetY = Math.max(1, fs * 0.04);
+  lines.forEach((l, i) => fillCentered(ctx, l, W / 2, y + lh * (i + 0.5), C.track, fs));
   ctx.restore();
 }
 
-/** 雰囲気つきキャプション: ポップ=白いピル / 元気=黄色いピル / しっとり=文字だけ */
-function drawStyledCaption(ctx, text, pos, W, H, alpha, st) {
+/** ポップ・元気: ピル型のキャプション（下にずらした縁取り） */
+function drawPillCaption(ctx, text, pos, W, H, alpha, L) {
+  const C = L.cap;
   const base = Math.min(W, H);
   ctx.save();
-  const { fs, lines } = fitText(ctx, text.trim(), W * 0.8, 3, Math.round(base * (st.capBg ? 0.05 : 0.054)), 800);
+  const { fs, lines } = fitText(ctx, text.trim(), W * 0.8, 3, Math.round(base * C.size), C.weight, 0.62, famOf(C.font), C.track);
   const lh = fs * 1.36;
   const padX = fs * 0.85, padY = fs * 0.45;
   const tw = Math.max(...lines.map((l) => ctx.measureText(l).width));
@@ -188,143 +262,143 @@ function drawStyledCaption(ctx, text, pos, W, H, alpha, st) {
   ctx.globalAlpha *= alpha;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  if (st.capBg) {
-    const lw = Math.max(2, fs * 0.12);
-    ctx.fillStyle = st.capLine || INK;
-    roundRect(ctx, x, y + lw * 1.6, bw, bh, Math.min(bh / 2, fs * 1.1)); // 下にずらした影（ポップな縁取り）
-    ctx.fill();
-    ctx.fillStyle = st.capBg;
-    roundRect(ctx, x, y, bw, bh, Math.min(bh / 2, fs * 1.1));
-    ctx.fill();
-    ctx.lineWidth = lw;
-    ctx.strokeStyle = st.capLine || INK;
-    ctx.stroke();
-    ctx.fillStyle = st.capText;
-  } else {
-    ctx.font = `500 ${fs}px ${FONT}`;
-    ctx.fillStyle = st.capText;
-    ctx.shadowColor = 'rgba(0,0,0,0.75)';
-    ctx.shadowBlur = fs * 0.4;
-    ctx.shadowOffsetY = Math.max(1, fs * 0.06);
-  }
-  lines.forEach((l, i) => ctx.fillText(l, W / 2, y + padY + lh * (i + 0.5)));
+  const lw = Math.max(2, fs * 0.08);
+  const r = Math.min(bh / 2, fs * 1.1);
+  ctx.fillStyle = C.line;
+  roundRect(ctx, x, y + lw * 1.6, bw, bh, r);
+  ctx.fill();
+  ctx.fillStyle = C.bg;
+  roundRect(ctx, x, y, bw, bh, r);
+  ctx.fill();
+  ctx.lineWidth = lw;
+  ctx.strokeStyle = C.line;
+  ctx.stroke();
+  ctx.fillStyle = C.text;
+  lines.forEach((l, i) => fillCentered(ctx, l, W / 2, y + padY + lh * (i + 0.5), C.track, fs));
   ctx.restore();
+}
+
+/** 金の細い枠（フォトブックの見出し風） */
+function drawFrame(ctx, W, H, color, a) {
+  if (!color) return;
+  const base = Math.min(W, H);
+  const m = base * 0.055;
+  ctx.save();
+  ctx.globalAlpha *= a;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(1, base * 0.0018);
+  ctx.strokeRect(m, m, W - m * 2, H - m * 2);
+  ctx.restore();
+}
+
+/** 見出しと小さな文字の塊（中央）。main は大きく、subs は細い線の下に小さく */
+function drawHeadBlock(ctx, W, H, L, mainLines, fm, subs, a, lift, ruleW) {
+  const base = Math.min(W, H);
+  const fs = Math.round(base * 0.04);
+  const subFam = famOf(L.subFont.font);
+  ctx.font = `${L.subFont.weight} ${fs}px ${subFam}`;
+  setTracking(ctx, L.subFont.track, fs);
+  const subLines = subs.flatMap((l) => wrapLines(ctx, l, W * 0.8, 2));
+  const gap = fm * 0.5;
+  const blockH = mainLines.length * fm * 1.3 + (subLines.length ? gap * 2 + subLines.length * fs * 1.7 : 0);
+  let y = H / 2 - blockH / 2 + lift;
+  ctx.font = `${L.head.weight} ${fm}px ${famOf(L.head.font)}`;
+  setTracking(ctx, L.head.track, fm);
+  ctx.fillStyle = L.cardText;
+  for (const l of mainLines) { fillCentered(ctx, l, W / 2, y + fm * 0.65, L.head.track, fm); y += fm * 1.3; }
+  if (subLines.length) {
+    y += gap * 0.5;
+    const sb = ctx.shadowBlur;
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = L.accent;
+    const lw = base * ruleW * a;
+    ctx.fillRect(W / 2 - lw / 2, y, lw, Math.max(1, base * 0.0022));
+    ctx.shadowBlur = sb * 0.6;
+    y += gap * 1.5;
+    ctx.fillStyle = L.sub;
+    ctx.font = `${L.subFont.weight} ${fs}px ${subFam}`;
+    setTracking(ctx, L.subFont.track, fs);
+    for (const l of subLines) { fillCentered(ctx, l, W / 2, y + fs * 0.6, L.subFont.track, fs); y += fs * 1.7; }
+  }
+}
+
+function fillGradient(ctx, W, H, [c0, c1]) {
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, c0); g.addColorStop(1, c1);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
 }
 
 /** 日付カードなどのテキストクリップ: 1行目を大きく（例 DAY 1）、2行目以降を小さく */
 function drawTextCard(ctx, W, H, local, dur, text, styleKey, still) {
-  const st = STYLES[styleKey] || STYLES.pop;
+  const L = lookOf(styleKey);
   const base = Math.min(W, H);
-  const g = ctx.createLinearGradient(0, 0, W, H);
-  g.addColorStop(0, st.card[0]); g.addColorStop(1, st.card[1]);
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
-  // 水玉の飾り
+  fillGradient(ctx, W, H, L.card);
   const p = clamp(local / Math.max(0.5, dur));
-  ctx.save();
-  ctx.fillStyle = st.dots;
-  ctx.globalAlpha *= 0.28;
-  const dots = [[0.1, 0.16, 0.09], [0.88, 0.22, 0.06], [0.82, 0.84, 0.12], [0.16, 0.86, 0.05], [0.5, 0.06, 0.035]];
-  for (const [dx, dy, r] of dots) {
-    ctx.beginPath();
-    ctx.arc(dx * W, dy * H + (still ? 0 : (p - 0.5) * base * 0.04), r * base, 0, Math.PI * 2);
-    ctx.fill();
+  const a = still ? 1 : easeOut(clamp(local / 0.6));
+  if (L.dots) {
+    // 水玉の飾り（ポップ・元気）
+    ctx.save();
+    ctx.fillStyle = L.dots;
+    ctx.globalAlpha *= 0.24;
+    const dots = [[0.1, 0.16, 0.09], [0.88, 0.22, 0.06], [0.82, 0.84, 0.12], [0.16, 0.86, 0.05], [0.5, 0.06, 0.035]];
+    for (const [dx, dy, r] of dots) {
+      ctx.beginPath();
+      ctx.arc(dx * W, dy * H + (still ? 0 : (p - 0.5) * base * 0.04), r * base, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  } else {
+    // 中央をほんのり明るく
+    const v = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * 0.6);
+    v.addColorStop(0, 'rgba(255,248,230,0.06)'); v.addColorStop(1, 'rgba(0,0,0,0.25)');
+    ctx.fillStyle = v;
+    ctx.fillRect(0, 0, W, H);
+    drawFrame(ctx, W, H, L.frame, a);
   }
-  ctx.restore();
-
-  const a = still ? 1 : easeOut(clamp(local / 0.5));
   const [main = '', ...rest] = String(text || '').trim().split('\n');
   const subs = rest.map((s) => s.trim()).filter(Boolean);
   ctx.save();
   ctx.globalAlpha *= a;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const { fs: fm, lines: mainLines } = fitText(ctx, main, W * 0.86, 2, Math.round(base * 0.13), 800, 0.5);
-  const fs = Math.round(base * 0.048);
-  const blockH = mainLines.length * fm * 1.1 + (subs.length ? fm * 0.5 + subs.length * fs * 1.6 : 0);
-  let y = H / 2 - blockH / 2 + (1 - a) * H * 0.04;
-  // 見出し（インクの影つき）
-  for (const l of mainLines) {
-    ctx.fillStyle = st.cardText === '#fff' ? 'rgba(42,36,64,0.55)' : 'rgba(255,255,255,0.6)';
-    ctx.fillText(l, W / 2 + fm * 0.05, y + fm * 0.55 + fm * 0.07);
-    ctx.fillStyle = st.cardText;
-    ctx.fillText(l, W / 2, y + fm * 0.55);
-    y += fm * 1.1;
-  }
-  if (subs.length) {
-    y += fm * 0.2;
-    ctx.fillStyle = st.accent;
-    const lw = base * 0.1 * a;
-    roundRect(ctx, W / 2 - lw / 2, y, lw, Math.max(3, base * 0.008), Math.max(1.5, base * 0.004));
-    ctx.fill();
-    y += fm * 0.3;
-    ctx.fillStyle = st.cardText;
-    ctx.font = `800 ${fs}px ${FONT}`;
-    for (const l of subs) {
-      for (const w of wrapLines(ctx, l, W * 0.84, 2)) { ctx.fillText(w, W / 2, y + fs * 0.8); y += fs * 1.6; }
-    }
-  }
+  const { fs: fm, lines: mainLines } = fitText(ctx, main, W * 0.8, 2, Math.round(base * (L.dots ? 0.13 : 0.11)), L.head.weight, 0.5, famOf(L.head.font), L.head.track);
+  if (L.dots) { ctx.shadowColor = 'rgba(0,0,0,0.18)'; ctx.shadowOffsetY = fm * 0.05; }
+  drawHeadBlock(ctx, W, H, L, mainLines, fm, subs, a, (1 - a) * H * 0.03, 0.07);
   ctx.restore();
 }
 
 function drawCard(ctx, W, H, local, dur, text, bg, variant, still, styleKey) {
-  const st = STYLES[styleKey];
+  const L = lookOf(styleKey);
   const base = Math.min(W, H);
   // 背景
   if (bg) {
     const p = local / dur;
     drawCover(ctx, bg.src, bg.w, bg.h, W, H, 1.06 + 0.06 * p, 0, 0);
-    ctx.fillStyle = 'rgba(8,14,20,0.58)';
+    ctx.fillStyle = 'rgba(10,10,12,0.56)';
     ctx.fillRect(0, 0, W, H);
-  } else if (st) {
-    const g = ctx.createLinearGradient(0, 0, W, H);
-    g.addColorStop(0, st.card[0]); g.addColorStop(1, st.card[1]);
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
-  } else {
-    const g = ctx.createLinearGradient(0, 0, W, H);
-    if (variant === 'title') { g.addColorStop(0, '#0f766e'); g.addColorStop(1, '#1e3a5f'); }
-    else { g.addColorStop(0, '#1f2937'); g.addColorStop(1, '#0f3b38'); }
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
-  }
+  } else fillGradient(ctx, W, H, L.card);
   // ビネット
   const v = ctx.createRadialGradient(W / 2, H / 2, base * 0.2, W / 2, H / 2, Math.max(W, H) * 0.75);
-  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.45)');
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.42)');
   ctx.fillStyle = v;
   ctx.fillRect(0, 0, W, H);
 
-  const a = still ? 1 : easeOut(clamp(local / 0.9));
-  const lift = (1 - a) * H * 0.03;
+  const a = still ? 1 : easeOut(clamp(local / 1.0));
+  if (!L.dots) drawFrame(ctx, W, H, L.frame || (bg ? 'rgba(226,201,143,0.45)' : null), a);
+  const lift = (1 - a) * H * 0.025;
   const [main = '', ...rest] = String(text).trim().split('\n');
   ctx.save();
   ctx.globalAlpha *= a;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#fff';
-  ctx.shadowColor = 'rgba(0,0,0,0.5)';
-  ctx.shadowBlur = base * 0.02;
-  const { fs: fm, lines: mainLines } = fitText(ctx, main, W * 0.84, 3, Math.round(base * (variant === 'title' ? 0.085 : 0.07)), 800);
-  const fs = Math.round(base * 0.04);
-  const subLines = rest.filter((s) => s.trim());
-  const gap = fm * 0.55;
-  const blockH = mainLines.length * fm * 1.2 + (subLines.length ? gap * 2 + subLines.length * fs * 1.5 : 0);
-  let y = H / 2 - blockH / 2 + lift;
-  for (const l of mainLines) { ctx.fillText(l, W / 2, y + fm * 0.6); y += fm * 1.2; }
-  if (subLines.length) {
-    y += gap * 0.6;
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = st ? st.accent : '#f59e0b';
-    const lw = base * 0.08 * a;
-    ctx.fillRect(W / 2 - lw / 2, y, lw, Math.max(2, base * 0.004));
-    y += gap * 1.4;
-    ctx.fillStyle = 'rgba(255,255,255,0.92)';
-    ctx.shadowBlur = base * 0.015;
-    ctx.font = `500 ${fs}px ${FONT}`;
-    for (const l of subLines) {
-      for (const w of wrapLines(ctx, l, W * 0.86, 2)) { ctx.fillText(w, W / 2, y + fs * 0.6); y += fs * 1.5; }
-    }
-  }
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = base * 0.018;
+  const { fs: fm, lines: mainLines } = fitText(ctx, main, W * 0.78, 3, Math.round(base * (variant === 'title' ? 0.08 : 0.064)), L.head.weight, 0.62, famOf(L.head.font), L.head.track);
+  const subs = rest.map((s) => s.trim()).filter(Boolean);
+  // 写真の上でも見出しは白（アイボリー）で
+  const look = bg && L.cardText === INK ? { ...L, cardText: IVORY, sub: 'rgba(244,237,224,0.9)', accent: GOLD } : L;
+  drawHeadBlock(ctx, W, H, look, mainLines, fm, subs, a, lift, 0.06);
   ctx.restore();
 }
 
@@ -368,6 +442,8 @@ export class Player {
     this.onTime = null; this.onState = null; this.onEnd = null; this.onMeta = null;
     this._redrawQueued = false;
     this._loop = this._loop.bind(this);
+    // 同梱フォントが届いたら描き直す（テロップの書体）
+    loadFonts().then(() => { if (!this.playing && this.vlog) this.requestRedraw(); });
   }
 
   // ---- データ反映 ----
@@ -467,6 +543,7 @@ export class Player {
 
   /** 画像読み込みの完了を待つ */
   async ready() {
+    await loadFonts();
     await Promise.all([...this.loading.values()]);
     await Promise.all([...this.videos.values()].map(({ v }) => v.readyState >= 1 ? null : new Promise((r) => {
       const fin = () => { clearTimeout(tm); r(); };
@@ -707,7 +784,7 @@ export class Player {
     g.fillRect(0, 0, W, H);
     if (!this.segs.length) {
       g.fillStyle = 'rgba(255,255,255,0.7)';
-      g.font = `600 ${Math.round(Math.min(W, H) * 0.045)}px ${FONT}`;
+      g.font = `500 ${Math.round(Math.min(W, H) * 0.042)}px ${SANS}`;
       g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillText(tr('素材をタイムラインに追加してください'), W / 2, H / 2);
       g.restore();

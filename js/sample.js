@@ -24,23 +24,33 @@ function drawScene(sc, i) {
   const sky = g.createLinearGradient(0, 0, 0, H * 0.75);
   sky.addColorStop(0, sc.sky[1]); sky.addColorStop(1, sc.sky[0]);
   g.fillStyle = sky; g.fillRect(0, 0, W, H);
-  // 太陽/月
-  g.fillStyle = sc.sun; g.globalAlpha = 0.9;
-  g.beginPath(); g.arc(W * (0.25 + r() * 0.5), H * (0.2 + r() * 0.15), 70 + r() * 40, 0, Math.PI * 2); g.fill();
+  // 太陽/月（やわらかい光のにじみ）
+  const sx = W * (0.25 + r() * 0.5), sy = H * (0.2 + r() * 0.15), sr = 60 + r() * 30;
+  const glow = g.createRadialGradient(sx, sy, sr * 0.6, sx, sy, sr * 5);
+  glow.addColorStop(0, sc.sun); glow.addColorStop(1, 'rgba(255,255,255,0)');
+  g.globalAlpha = 0.55; g.fillStyle = glow; g.fillRect(0, 0, W, H);
+  g.globalAlpha = 0.95; g.fillStyle = sc.sun; g.beginPath(); g.arc(sx, sy, sr, 0, Math.PI * 2); g.fill();
   g.globalAlpha = 1;
-  // 山並み（3 層）
+  // 山並み（3 層）。奥ほど空気でかすむ（層の間に空の色のもや）
   sc.hills.forEach((col, k) => {
+    if (k > 0) {
+      const haze = g.createLinearGradient(0, H * (0.3 + k * 0.13), 0, H);
+      haze.addColorStop(0, 'rgba(255,255,255,0)'); haze.addColorStop(1, sc.sky[0]);
+      g.globalAlpha = 0.28; g.fillStyle = haze; g.fillRect(0, 0, W, H); g.globalAlpha = 1;
+    }
     g.fillStyle = col; g.beginPath(); g.moveTo(0, H);
     const base = H * (0.45 + k * 0.13);
-    for (let x = 0; x <= W; x += 40) g.lineTo(x, base - Math.sin(x / (180 + k * 60) + i + k) * (60 - k * 12) - r() * 18);
+    for (let x = 0; x <= W; x += 24) g.lineTo(x, base - Math.sin(x / (180 + k * 60) + i + k) * (60 - k * 12) - Math.sin(x / 37 + k) * 6 - r() * 10);
     g.lineTo(W, H); g.closePath(); g.fill();
   });
-  if (sc.leaves) { // 紅葉の葉
-    for (let n = 0; n < 160; n++) {
-      g.fillStyle = sc.leaves; g.globalAlpha = 0.5 + r() * 0.5;
-      g.beginPath(); g.arc(r() * W, r() * H * 0.7, 6 + r() * 16, 0, Math.PI * 2); g.fill();
+  if (sc.leaves) { // 紅葉の葉（奥は小さくくっきり、手前は大きくぼかす = 写真のボケ）
+    for (let n = 0; n < 70; n++) {
+      const near = r() < 0.25;
+      g.filter = near ? 'blur(10px)' : 'blur(1px)';
+      g.fillStyle = sc.leaves; g.globalAlpha = near ? 0.55 : 0.4 + r() * 0.4;
+      g.beginPath(); g.arc(r() * W, r() * H * (near ? 1 : 0.7), near ? 26 + r() * 30 : 3 + r() * 7, 0, Math.PI * 2); g.fill();
     }
-    g.globalAlpha = 1;
+    g.filter = 'none'; g.globalAlpha = 1;
   }
   if (sc.bamboo) {
     for (let n = 0; n < 22; n++) {
@@ -83,10 +93,14 @@ function drawScene(sc, i) {
       g.fillStyle = '#ffcf8a'; g.beginPath(); g.ellipse(x, y, 26, 36, 0, 0, Math.PI * 2); g.fill();
     }
   }
-  // 粒子感
+  // 周辺減光
   const v = g.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, H * 0.9);
-  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.35)');
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.4)');
   g.fillStyle = v; g.fillRect(0, 0, W, H);
+  // フィルムの粒子
+  const img = g.getImageData(0, 0, W, H), d = img.data;
+  for (let p = 0; p < d.length; p += 4) { const n = (Math.random() - 0.5) * 18; d[p] += n; d[p + 1] += n; d[p + 2] += n; }
+  g.putImageData(img, 0, 0);
   return new Promise((res) => c.toBlob(res, 'image/jpeg', 0.86));
 }
 

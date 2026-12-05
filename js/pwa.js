@@ -1,5 +1,5 @@
 // PWA: Service Worker 登録・インストール案内・保存領域の永続化
-export const APP_VERSION = 'v0.9.1';
+export const APP_VERSION = 'v0.10.0';
 
 let installEvent = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; });

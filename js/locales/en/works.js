@@ -27,6 +27,8 @@ export default {
   '開いて編集': 'Open and edit',
   '再生・編集・書き出し': 'Play, edit, export',
   '削除': 'Delete',
+  'アルバムを開く': 'Open album',
+  '画像や PDF で保存して、送ったり印刷したりできます': 'Save as images or a PDF to share or print',
   'おすすめ': 'Recommended',
   '{kind}「{title}」を再生': 'Play {kind} "{title}"',
   '{kind}「{title}」を開く': 'Open {kind} "{title}"',
@@ -182,6 +184,8 @@ export default {
   'さみしい': 'Lonely',
 
   // ---- テーマ（book/themes.js）
+  'クラシック': 'Classic',
+  '白い紙に大きな写真と、細い枠で囲んだ英字の地名。写真が主役の定番フォトブック': 'Large photos on white paper with place names in thin-framed capitals. The timeless photo book',
   'フィルム': 'Film',
   '白フチの写真と日付スタンプ。紙の手ざわりが残る、気取らないエモさ': 'White-bordered prints and date stamps. Casual and nostalgic, with a paper feel',
   'マガジン': 'Magazine',

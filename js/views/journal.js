@@ -31,7 +31,7 @@ function moodFace(key, size = 24) {
   const m = MOOD_BY_KEY.get(key);
   if (!m) return null;
   const tpl = document.createElement('template');
-  tpl.innerHTML = `<svg class="jn-face jn-face-${m.key}" viewBox="0 0 48 48" width="${size}" height="${size}" aria-hidden="true" focusable="false"><circle class="bg" cx="24" cy="24" r="20"/>${m.art}</svg>`;
+  tpl.innerHTML = `<svg class="jn-face jn-face-${m.key}" viewBox="0 0 48 48" width="${size}" height="${size}" aria-hidden="true" focusable="false"><circle class="bg" cx="24" cy="24" r="21"/>${m.art}</svg>`;
   return tpl.content.firstChild;
 }
 /** カード用の小さな気分表示（顔 + ラベル） */
@@ -503,9 +503,21 @@ export default {
       }
 
       timeline.replaceChildren(...shown.map((k) => h('section.jn-day',
-        h('h3.jn-day-head', h('span', groupLabel(k)), h('small.muted', t('{n}件', { n: groups.get(k).length }))),
+        dayHead(k, groups.get(k).length),
         h('ol.jn-list', groups.get(k).map((e) => entryCard(e, mediaById, isOutside(k)))),
       )));
+    }
+
+    /** 日の見出し: 枠付きの英字ラベル（DAY n / BEFORE / AFTER）＋明朝の日付 */
+    function dayHead(k, n) {
+      const i = isOutside(k) ? -1 : dayIndex(k);
+      const tag = k === 'before' ? 'Before' : k === 'after' ? 'After' : i >= 0 ? `DAY ${i + 1}` : null; // i18n-ok
+      const title = i >= 0 ? (k.slice(0, 4) !== String(new Date().getFullYear()) ? FULL_DATE.format(new Date(k + 'T00:00:00')) : fmtDate(k)) : groupLabel(k);
+      const count = t('{n}件', { n });
+      return h('h3.jn-day-head', { 'aria-label': `${groupLabel(k)} ${count}` },
+        tag ? h('span.frame-label.jn-day-tag', { 'aria-hidden': 'true' }, tag) : null,
+        h('span.jn-day-title', { 'aria-hidden': 'true' }, title),
+        h('small.jn-day-n', { 'aria-hidden': 'true' }, count));
     }
 
     function entryCard(e, mediaById, withDate) {

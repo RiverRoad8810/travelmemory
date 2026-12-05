@@ -103,7 +103,7 @@ export function icon(name, size = 18) {
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('width', size); svg.setAttribute('height', size);
   svg.setAttribute('fill', 'none'); svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '2'); svg.setAttribute('stroke-linecap', 'round'); svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('stroke-width', '1.7'); svg.setAttribute('stroke-linecap', 'round'); svg.setAttribute('stroke-linejoin', 'round');
   svg.classList.add('icon');
   const p = document.createElementNS(ns, 'path');
   p.setAttribute('d', ICONS[name] || '');

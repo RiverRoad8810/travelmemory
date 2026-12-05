@@ -118,7 +118,8 @@ async function renderHome() {
   }));
 
   if (trips.length) ensurePersist();
-  app.append(header, h('main.page', await heroFor(trips, phase, daysUntil),
+  app.append(header, h('main.page', await heroFor(trips, phase, daysUntil, coverOf),
+    trips.length ? h('div.home-head', h('h2', tr('旅の一覧')), h('span.eyebrow', 'Your journeys')) : null, // i18n-ok（英字の飾り見出し）
     trips.length ? grid : empty('map', tr('まだ旅がありません'), tr('最初の旅を作って、計画を立てましょう。'),
       h('div.toolbar', { style: { justifyContent: 'center' } },
         h('button.btn.primary', { onclick: () => editTrip() }, icon('plus'), tr('新しい旅')),
@@ -127,11 +128,11 @@ async function renderHome() {
 }
 
 /** ホームの見出し: 旅行中 → 「いまは〜の途中」、次の旅あり → カウントダウン＋数字タイル、それ以外 → キャッチコピー */
-async function heroFor(trips, phase, daysUntil) {
+async function heroFor(trips, phase, daysUntil, coverOf) {
   const card = await welcomeBackCard(trips, phase, daysUntil);
   const safety = await safetyCards(trips, phase, daysUntil); // データを守る注意（おかえりカードの下）
-  const hero = await heroMain(trips, phase, daysUntil);
-  return h('div', card, safety, hero);
+  const hero = await heroMain(trips, phase, daysUntil, coverOf);
+  return h('div', hero, card, safety);
 }
 
 /** 旅が終わって30日以内、まだ旅アルバムを作っていなければ「おかえり」カードを出す */
@@ -149,12 +150,22 @@ async function welcomeBackCard(trips, phase, daysUntil) {
   );
 }
 
-async function heroMain(trips, phase, daysUntil) {
+/** 見出しの写真: 旅のカバー写真を敷く（無ければ黒い地） */
+function heroBox(cover, ...children) {
+  return h('div.hero' + (cover ? '' : '.no-photo'), cover ? { style: { backgroundImage: `url(${mediaURL(cover, 'full')})` } } : {}, ...children);
+}
+
+async function heroMain(trips, phase, daysUntil, coverOf) {
   const ongoing = trips.find((t) => phase(t) === 'ongoing');
   const next = trips.filter((t) => phase(t) === 'upcoming').sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
   const focus = ongoing || next;
   if (!focus) {
-    return h('div.hero', h('h1', tr('旅のすべてを、ひとつに。')), h('p.muted', tr('計画 → お金 → 旅の記録 → アルバム → 思い出ムービー')));
+    const last = trips.find((t) => coverOf(t));
+    return heroBox(last ? coverOf(last) : null,
+      h('span.eyebrow', 'TravelMemory'),
+      h('h1', tr('旅の思い出を、ずっと大切に。')),
+      h('p.muted', tr('計画 → お金 → 旅の記録 → アルバム → 思い出ムービー')),
+      h('button.hero-cta', { onclick: () => editTrip() }, tr('新しい旅を記録する'), icon('forward', 16)));
   }
   const [plans, media, expenses] = await Promise.all([db.byTrip('plans', focus.id), db.byTrip('media', focus.id), db.byTrip('expenses', focus.id)]);
   // 予算タイル: 実際の支出があればそれを、まだなければ計画の費用を使う
@@ -176,11 +187,14 @@ async function heroMain(trips, phase, daysUntil) {
         todays.length > 4 ? h('li.muted', tr('ほか {n} 件', { n: todays.length - 4 })) : null)
       : h('p.muted', tr('今日の予定はまだありません。計画に追加しましょう。')),
   ) : null;
-  return h('div.hero',
-    title,
-    h('p.muted', ongoing
-      ? tr('{title}（{n}日目）', { title: focus.title, n: tripDays(focus).indexOf(ymd()) + 1 })
-      : tr('{title} · {date} 出発', { title: focus.title, date: fmtDate(focus.startDate) })),
+  return h('div',
+    heroBox(coverOf(focus),
+      h('span.eyebrow', ongoing ? 'Now traveling' : 'Next journey'), // i18n-ok（英字の飾り見出し）
+      title,
+      h('p.muted', ongoing
+        ? tr('{title}（{n}日目）', { title: focus.title, n: tripDays(focus).indexOf(ymd()) + 1 })
+        : tr('{title} · {date} 出発', { title: focus.title, date: fmtDate(focus.startDate) })),
+    ),
     h('a.hero-stats', { href: `#/trip/${focus.id}/${ongoing ? 'journal' : 'plan'}`, 'aria-label': tr('{title} を開く', { title: focus.title }) },
       h('div.stat.coral', tr('予定'), h('b', String(plans.length))),
       h('div.stat.sky', tr('写真'), h('b', String(media.length))),
