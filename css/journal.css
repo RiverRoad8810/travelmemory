@@ -3,6 +3,18 @@
 /* 写真の上に重ねる暗い面（明暗どちらのテーマでも暗くする） */
 .jn-thumb, .jn-media-item, .jn-lightbox { --jn-scrim: color-mix(in srgb, var(--chrome-bg) 62%, transparent); --jn-stage: var(--chrome-bg); --jn-on-scrim: var(--chrome-fg); }
 
+/* ---- 撮る（1 枚 = 1 記録） ---- */
+.jn-capture { position: relative; display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+.jn-capture-btns { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; }
+.jn-capture-btns .btn { justify-content: center; min-height: 48px; min-width: 0; }
+.jn-shoot { font-size: 16px; }
+.jn-capture-tip { font-size: 12px; line-height: 1.7; }
+@media (max-width: 520px) {
+  .jn-capture-btns { grid-template-columns: 1fr 1fr; }
+  .jn-shoot { grid-column: 1 / -1; min-height: 54px; }
+}
+.jn-composer[hidden] { display: none; }
+
 /* ---- コンポーザー ---- */
 .jn-composer { position: relative; display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; }
 .jn-composer .jn-text { border: none; background: transparent; padding: 4px 2px; font-size: 16px; min-height: 72px; resize: vertical; }
@@ -61,7 +73,7 @@
 .jn-dropmsg { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
   border-radius: var(--radius); border: 1px dashed var(--gold); background: color-mix(in srgb, var(--accent-2) 92%, transparent);
   color: var(--accent); font-weight: 700; letter-spacing: .04em; pointer-events: none; }
-.jn-composer.jn-drag .jn-dropmsg { display: flex; }
+.jn-composer.jn-drag .jn-dropmsg, .jn-capture.jn-drag .jn-dropmsg { display: flex; }
 .jn-edit.jn-drag { outline: 1px dashed var(--gold); outline-offset: 6px; border-radius: var(--radius-sm); }
 
 /* ---- 写真からの提案 ---- */
@@ -116,6 +128,9 @@
 .jn-place span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jn-place:hover { color: var(--accent); text-decoration: underline; }
 .jn-edit-btn { width: 44px; height: 44px; margin: -8px -10px -8px auto; color: var(--muted); }
+.jn-add-comment { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; min-height: 40px; margin-top: 4px; padding: 6px 0; border: none; background: none;
+  color: var(--accent); font: inherit; font-size: 13px; font-weight: 700; letter-spacing: .04em; cursor: pointer; }
+.jn-add-comment:hover { text-decoration: underline; text-underline-offset: 3px; }
 .jn-body { margin-top: 6px; line-height: 1.85; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .jn-media { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; margin: 12px -6px 0; border-radius: 4px; overflow: hidden; }

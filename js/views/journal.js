@@ -2,6 +2,7 @@
 import { db, onChange, mediaURL, addMediaFiles } from '../db.js';
 import { h, icon, modal, toast, confirmDialog, field, empty, pickFiles, fmtDate, ymd, tripDays, fmtDuration } from '../ui.js';
 import { t, locale } from '../i18n.js';
+import { quickEntries } from './journal/quick.js';
 
 // ---------------- 気分（オリジナルの顔アイコン） ----------------
 // 顔の SVG（viewBox 48x48）。色は css/journal.css の .jn-face-<key> で --mf として指定する。
@@ -324,7 +325,7 @@ export default {
     const place = h('input', { placeholder: t('場所（例: 清水寺）'), 'aria-label': t('場所') });
     const when = h('input', { type: 'datetime-local', value: toLocalInput(), 'aria-label': t('日時') });
     const mood = moodPicker();
-    const postBtn = h('button.btn.primary.jn-post', { type: 'button', onclick: () => post() }, icon('plus', 16), h('span', t('記録を追加')));
+    const postBtn = h('button.btn.jn-post', { type: 'button', onclick: () => post() }, icon('plus', 16), h('span', t('記録を追加')));
     const attachBtn = h('button.btn.jn-attach', {
       type: 'button', onclick: async () => pending.add(await pickFiles({ accept: ACCEPT })),
     }, icon('upload', 16), h('span', t('写真・動画')));
@@ -371,6 +372,60 @@ export default {
       h('div.jn-dropmsg', icon('upload', 28), h('span', t('ここにドロップして追加'))),
     );
     enableDrop(composer, (files) => pending.add(files));
+    composer.hidden = true; // 「文章で書く」を押したときだけ開く
+    /** 文章で書く欄を開いて本文にフォーカス */
+    function openComposer() {
+      composer.hidden = false;
+      writeBtn.setAttribute('aria-expanded', 'true');
+      composer.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      text.focus({ preventScroll: true });
+    }
+
+    // ---- 撮る（1 枚 = 1 記録。コメントは後から） ----
+    const camInput = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true,
+      onchange: () => saveQuick([...camInput.files]) });
+    const shootBtn = h('button.btn.primary.jn-shoot', { type: 'button', onclick: () => camInput.click() }, icon('camera', 18), h('span', t('撮る')));
+    const galleryBtn = h('button.btn.jn-gallery', { type: 'button', onclick: async () => saveQuick(await pickFiles({ accept: ACCEPT })) },
+      icon('album', 16), h('span', t('ギャラリー')));
+    const writeBtn = h('button.btn.jn-write', { type: 'button', 'aria-expanded': 'false', onclick: () => {
+      if (composer.hidden) openComposer();
+      else { composer.hidden = true; writeBtn.setAttribute('aria-expanded', 'false'); pending.clear(); setAttached([]); } // 閉じたら添付も外す（見えない添付を残さない）
+    } }, icon('edit', 16), h('span', t('文章で書く')));
+    const capture = h('section.card.jn-capture', { 'aria-label': t('撮る') },
+      h('div.jn-capture-btns', shootBtn, galleryBtn, writeBtn),
+      h('small.jn-capture-tip.muted', t('撮った写真はそのまま記録になります。コメントは後からいつでも書けます。')),
+      camInput,
+      h('div.jn-dropmsg', icon('upload', 28), h('span', t('ここにドロップして追加'))),
+    );
+    enableDrop(capture, (files) => saveQuick(files)); // 文章の欄を閉じているときのドロップ先
+    let quickSaving = false;
+    /** 撮った/選んだファイルを 1 件ずつ記録にする */
+    async function saveQuick(files) {
+      files = (files || []).filter(isMediaFile);
+      if (!files.length || quickSaving) return;
+      quickSaving = true;
+      const btns = [shootBtn, galleryBtn, writeBtn];
+      btns.forEach((b) => { b.disabled = true; });
+      shootBtn.lastChild.textContent = t('保存中…');
+      try {
+        const added = await addMediaFiles(tripId, files);
+        if (!added.length) return; // 容量不足など（理由は addMediaFiles が知らせる）
+        const saved = [];
+        for (const e of quickEntries(tripId, added)) saved.push(await db.put('entries', e));
+        filter = 'all';
+        toast(added.length > 1 ? t('{n} 件を記録しました', { n: added.length }) : t('記録しました'));
+        await refresh();
+        // 一覧は古い順なので、新しい記録が見える位置まで送る
+        timeline.querySelector(`[data-entry-id="${saved[0]?.id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      } catch (e) {
+        console.error(e); toast(t('保存に失敗しました: {msg}', { msg: e.message }));
+      } finally {
+        quickSaving = false;
+        btns.forEach((b) => { b.disabled = false; });
+        shootBtn.lastChild.textContent = t('撮る');
+        camInput.value = '';
+      }
+    }
 
     // 貼り付け（モーダル表示中は無視）
     const onPaste = (e) => {
@@ -378,6 +433,7 @@ export default {
       const files = [...(e.clipboardData?.files || [])].filter(isMediaFile);
       if (!files.length) return;
       e.preventDefault();
+      if (composer.hidden) { saveQuick(files); return; } // 文章の欄を閉じているときは、そのまま記録にする
       const n = pending.add(files);
       if (n) toast(t('{n} 件の画像を追加しました', { n }));
     };
@@ -387,7 +443,7 @@ export default {
     const chips = h('div.jn-chips', { role: 'tablist', 'aria-label': t('日で絞り込み') });
     const timeline = h('div.jn-timeline');
     const suggBox = h('section.jn-sugg', { 'aria-label': t('写真から記録を書く'), hidden: true });
-    root.append(composer, suggBox, chips, timeline);
+    root.append(capture, composer, suggBox, chips, timeline);
 
     // ---- 写真からの提案 ----
     let suggestions = [];
@@ -398,8 +454,7 @@ export default {
     function useSuggestion(sg) {
       setAttached(sg.items.slice());
       when.value = toLocalInput(sg.start);
-      composer.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      text.focus({ preventScroll: true });
+      openComposer();
     }
     function dismissSuggestion(sg) {
       dismissed.add(sg.key);
@@ -487,11 +542,10 @@ export default {
         const firstSugg = suggestions[0];
         timeline.replaceChildren(empty('journal', t('まだ記録がありません'),
           firstSugg ? t('アルバムの写真から、その時間の記録を書きはじめられます。')
-            : t('旅の途中の「いま」を残しましょう。添付した写真・動画はアルバムにも追加されます。'),
+            : t('「撮る」で、旅の途中の「いま」を 1 枚残しましょう。写真はアルバムにも入ります。'),
           firstSugg
             ? h('button.btn', { type: 'button', onclick: () => useSuggestion(firstSugg) }, icon('album', 16), t('写真から記録を書く'))
-            : h('button.btn', { type: 'button', onclick: () => { composer.scrollIntoView({ block: 'center', behavior: 'smooth' }); text.focus({ preventScroll: true }); } },
-              icon('edit', 16), t('最初の記録を書く'))));
+            : null));
         return;
       }
 
@@ -522,7 +576,7 @@ export default {
 
     function entryCard(e, mediaById, withDate) {
       const list = (e.mediaIds || []).map((id) => mediaById.get(id)).filter(Boolean);
-      return h('li.jn-entry',
+      return h('li.jn-entry', { dataset: { entryId: e.id } },
         h('div.jn-dot'),
         h('article.card.jn-card',
           h('div.jn-card-head',
@@ -532,7 +586,8 @@ export default {
           ),
           e.place ? h('a.jn-place', { href: mapsURL(e.place), target: '_blank', rel: 'noopener noreferrer', title: t('Google マップで開く') },
             icon('map', 14), h('span', e.place)) : null,
-          e.text ? h('p.jn-body', e.text) : null,
+          e.text ? h('p.jn-body', e.text)
+            : h('button.jn-add-comment', { type: 'button', onclick: () => openEditor(e, mediaById, tripId, refresh) }, icon('edit', 14), t('コメントを書く')),
           mediaGrid(list),
         ),
       );

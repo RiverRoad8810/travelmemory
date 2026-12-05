@@ -62,8 +62,6 @@ export default {
   '全て': 'All',
   'まだ記録がありません': 'No entries yet',
   'アルバムの写真から、その時間の記録を書きはじめられます。': 'Start writing about a moment from your album photos.',
-  '旅の途中の「いま」を残しましょう。添付した写真・動画はアルバムにも追加されます。': 'Capture the moments of your trip. Attached photos and videos are added to the album too.',
-  '最初の記録を書く': 'Write your first entry',
   '{group} の記録はまだありません。': 'No entries for {group} yet.',
   '{n}件': items,
   '編集': 'Edit',
@@ -172,4 +170,12 @@ export default {
   'カバーに設定済み': 'Cover photo',
   'カバーに設定': 'Set as cover',
   '読み込み中': 'Loading',
+  // ---- 撮ってすぐ記録（v0.15） ----
+  "撮る": "Take photo",
+  "ギャラリー": "Gallery",
+  "文章で書く": "Write",
+  "撮った写真はそのまま記録になります。コメントは後からいつでも書けます。": "Each photo you take becomes a record. You can add a comment any time later.",
+  "{n} 件を記録しました": (v) => `${v.n} ${v.n === 1 ? 'record' : 'records'} saved`,
+  "「撮る」で、旅の途中の「いま」を 1 枚残しましょう。写真はアルバムにも入ります。": "Tap \"Take photo\" to save a moment from your trip. Photos are added to the album too.",
+  "コメントを書く": "Add a comment",
 };

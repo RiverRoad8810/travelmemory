@@ -1,6 +1,6 @@
 // Service Worker: アプリ本体をキャッシュしてオフラインでも起動できるようにする。
 // 方針: ネットワーク優先（常に最新）→ 失敗したらキャッシュ。ファイルを追加したら SHELL と VERSION を更新する。
-const VERSION = 'tm-v0.14.2';
+const VERSION = 'tm-v0.15.0';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'css/style.css', 'css/planner.css', 'css/money.css', 'css/journal.css', 'css/album.css', 'css/works.css', 'css/book.css', 'css/slideshow.css', 'css/vlog.css', 'css/gallery.css', 'css/map.css', 'css/settings.css', 'css/stay.css',
@@ -10,7 +10,7 @@ const SHELL = [
   'js/locales/zh-Hant/common.js', 'js/locales/zh-Hant/plan.js', 'js/locales/zh-Hant/journal.js', 'js/locales/zh-Hant/works.js', 'js/locales/zh-Hant/movie.js',
   'js/locales/zh-Hans/common.js', 'js/locales/zh-Hans/plan.js', 'js/locales/zh-Hans/journal.js', 'js/locales/zh-Hans/works.js', 'js/locales/zh-Hans/movie.js',
   'js/locales/ko/common.js', 'js/locales/ko/plan.js', 'js/locales/ko/journal.js', 'js/locales/ko/works.js', 'js/locales/ko/movie.js',
-  'js/views/planner.js', 'js/views/money.js', 'js/views/journal.js', 'js/views/album.js', 'js/views/works.js', 'js/views/book.js',
+  'js/views/planner.js', 'js/views/money.js', 'js/views/journal.js', 'js/views/journal/quick.js', 'js/views/album.js', 'js/views/works.js', 'js/views/book.js',
   'js/views/book/plan.js', 'js/views/book/themes.js', 'js/views/book/render.js', 'js/views/book/pdf.js', 'js/views/slideshow.js',
   'js/views/gallery.js', 'js/views/map.js', 'js/views/settings.js', 'js/views/stay.js',
   'js/views/vlog.js', 'js/views/vlog/engine.js', 'js/views/vlog/export.js', 'js/views/vlog/auto.js', 'js/views/vlog/bgm.js',
