@@ -4,6 +4,7 @@ import { db, mediaURL } from '../db.js';
 import { t, lang, LANGS } from '../i18n.js';
 import { h, icon } from '../ui.js';
 import { APP_VERSION } from '../pwa.js';
+import { STAY_KEY, staySuggestOn } from './stay.js';
 
 const THEME_KEY = 'tm-theme';
 /** 保存したテーマ（'' = 端末に合わせる / 'light' / 'dark'）を画面に当てる。起動時にも呼ぶ */
@@ -36,6 +37,13 @@ export async function renderSettings(app, { bar, backupTrips, restoreFromFile, c
       applyTheme(v);
     } }), h('span', label))));
 
+  // 宿泊先の提案（計画の画面の「宿泊先を探す」カード。楽天トラベルは広告リンク）
+  const stayOn = staySuggestOn();
+  const staySeg = h('div.st-seg', { role: 'radiogroup', 'aria-label': t('宿泊先の提案') }, [['on', t('表示')], ['off', t('表示しない')]].map(([v, label]) =>
+    h('label.st-seg-opt', h('input', { type: 'radio', name: 'st-stay', value: v, checked: (v === 'on') === stayOn, onchange: () => {
+      try { if (v === 'off') localStorage.setItem(STAY_KEY, 'off'); else localStorage.removeItem(STAY_KEY); } catch { /* noop */ }
+    } }), h('span', label))));
+
   root.append(
     h('div.st-head', h('h1', t('設定')), h('span.eyebrow', 'Settings')), // i18n-ok（英字の飾り見出し）
     h('a.st-profile', { href: '#/trips' },
@@ -45,6 +53,7 @@ export async function renderSettings(app, { bar, backupTrips, restoreFromFile, c
     h('section.st-list',
       row('globe', t('言語') + (lang === 'en' ? '' : ' / Language'), LANGS.find((x) => x.code === lang).name, chooseLang),
       h('div.st-row.st-theme', h('span.st-ic', icon('moon', 20)), h('span.st-label', t('テーマ')), themeSeg),
+      h('div.st-row.st-theme', h('span.st-ic', icon('bed', 20)), h('span.st-label', t('宿泊先の提案')), staySeg),
     ),
     h('section.st-list',
       h('p.st-cap', t('データ')),

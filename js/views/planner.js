@@ -2,6 +2,7 @@
 import { db } from '../db.js';
 import { h, icon, modal, field, formData, confirmDialog, toast, empty, fmtDate, tripDays, ymd, yen } from '../ui.js';
 import { t } from '../i18n.js';
+import { stayCard } from './stay.js';
 import {
   totalJPY, CARD_W, PAL, CARD_FOOTER_H, cardFont, serifFont, cardFontsReady, cardCanvas, panel, hline, frameLabel, cardIcon,
   fitText, wrapText, cardBackdrop, cardDecor, cardFooter, canvasToPNG, safeName, previewShare,
@@ -288,7 +289,11 @@ export default {
     const addBtn = h('button.btn.primary', { onclick: () => editItem(null, defaultDate()) }, icon('plus'), t('予定を追加'));
     const shareBtn = h('button.btn.small.pl-share-btn', { onclick: () => shareShiori() }, icon('share', 14), t('しおりを画像で送る'));
 
-    root.append(h('div.pl-layout',
+    // 宿がまだ決まっていない旅には「宿泊先を探す」カードを出す（予定が変わるたびに出す・出さないを見直す）
+    const staySlot = h('div.sy-slot');
+    const renderStay = async () => { const el = await stayCard(trip, plans, renderStay); if (alive) staySlot.replaceChildren(el); };
+
+    root.append(staySlot, h('div.pl-layout',
       h('div.pl-main',
         h('div.section-head',
           h('div.pl-head-title', h('h2', t('日程表')), itinSummary),
@@ -326,6 +331,7 @@ export default {
 
     function renderItinerary() {
       const done = plans.filter((p) => p.done).length;
+      renderStay();
       itinSummary.textContent = plans.length ? t('{n}件・完了 {done}', { n: plans.length, done }) : '';
       addBtn.hidden = !plans.length;
       shareBtn.hidden = !plans.length;
