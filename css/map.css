@@ -1,0 +1,40 @@
+/* 地図（イラスト風のルート図）  接頭辞: mp- */
+.mp-page { max-width: 760px; }
+.mp-head { margin: 10px 0 12px; }
+.mp-head h1 { font-size: 28px; letter-spacing: .04em; overflow-wrap: anywhere; }
+.mp-head p { font-size: 13px; }
+.mp-trips, .mp-days { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 6px; scrollbar-width: thin; }
+.mp-chip { flex-shrink: 0; display: inline-flex; align-items: center; min-height: 36px; padding: 5px 14px; border-radius: 999px; border: 1px solid var(--ink-line); background: var(--surface);
+  color: var(--text); font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
+.mp-chip.active { background: var(--chrome-bg); border-color: var(--chrome-bg); color: var(--gold-2); }
+@media (pointer: coarse) { .mp-chip { min-height: 44px; } }
+
+.mp-map { margin: 8px 0 16px; padding: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow); }
+.mp-svg { display: block; width: 100%; height: auto; }
+.mp-paper { fill: var(--bg); }
+.mp-river { fill: none; stroke: var(--sky-2); stroke-width: 18; stroke-linecap: round; }
+.mp-park { fill: var(--sky-2); opacity: .75; }
+.mp-street { stroke: var(--border); stroke-width: 1.2; }
+.mp-route { fill: none; stroke: var(--gold); stroke-width: 2.4; stroke-dasharray: 6 5; stroke-linecap: round; }
+.mp-pin-body { fill: var(--chrome-bg); stroke: var(--gold); stroke-width: 1.4; }
+.mp-pin-num { fill: var(--gold-2); font-size: 10px; font-weight: 700; font-family: var(--font); }
+.mp-pin-label { fill: var(--text); font-size: 11px; font-weight: 700; font-family: var(--font); paint-order: stroke; stroke: var(--bg); stroke-width: 3.5px; stroke-linejoin: round; }
+.mp-compass circle { fill: var(--surface); stroke: var(--ink-line); }
+.mp-compass path { fill: var(--gold); }
+.mp-compass text { fill: var(--muted); font-size: 8px; font-family: var(--font); }
+.mp-note { margin-top: 6px; text-align: center; font-size: 11px; color: var(--muted); }
+
+.mp-visited { padding: 4px 16px 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow); }
+.mp-visited-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 0 8px; }
+.mp-visited-head h2 { font-size: 18px; }
+.mp-visited-head .muted { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+.mp-list { list-style: none; margin: 0; padding: 0; }
+.mp-list li + li { border-top: 1px solid var(--border); }
+.mp-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; color: var(--text); }
+.mp-row > .icon { color: var(--muted); }
+.mp-num { display: grid; place-items: center; flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; background: var(--chrome-bg); color: var(--gold-2); font-size: 12px; font-weight: 700; }
+.mp-img { flex-shrink: 0; width: 52px; height: 52px; border-radius: 10px; background: center/cover no-repeat var(--surface-2); }
+.mp-img.empty { display: grid; place-items: center; color: var(--accent); }
+.mp-name { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.4; }
+.mp-name strong { font-family: var(--serif); font-weight: 500; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp-name small { font-size: 12px; }

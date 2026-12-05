@@ -6,7 +6,7 @@ import renderAbout from './about.js';
 import { registerSW, isPreviewBuild, isStandalone } from './pwa.js';
 import { initNative, isNative, shareFile } from './native.js';
 import { t as tr, lang, LANGS, chosenLang, detectLang, setLang } from './i18n.js';
-import { h, icon, modal, field, formData, confirmDialog, toast, empty, fmtDate, tripDays, ymd, pickFiles } from './ui.js';
+import { h, icon, modal, field, formData, confirmDialog, toast, empty, fmtDate, tripDays, ymd, yen, pickFiles } from './ui.js';
 
 import planner from './views/planner.js';
 import money, { totalJPY } from './views/money.js';
@@ -16,6 +16,9 @@ import works from './views/works.js';
 import book from './views/book.js';
 import slideshow from './views/slideshow.js';
 import vlog from './views/vlog.js';
+import { renderAlbum, renderPlace } from './views/gallery.js';
+import { renderMap } from './views/map.js';
+import { renderSettings, applyTheme } from './views/settings.js';
 
 /**
  * ビューモジュールの契約:
@@ -37,6 +40,25 @@ const NAV = [
   { id: 'album', title: 'アルバム', icon: 'album' }, // i18n-ok
   { id: 'works', title: '作品', icon: 'works', also: ['book', 'slideshow', 'vlog'] }, // i18n-ok
 ];
+/** アプリ全体の下メニュー（5つ）。旅の中では「旅行」、場所の写真では「アルバム」を選択状態にする */
+// 動的キー（辞書 common に登録）: ホーム, 旅行, アルバム, 地図, 設定
+const GNAV = [
+  { id: 'home', href: '#/', title: 'ホーム', icon: 'home' }, // i18n-ok
+  { id: 'trips', href: '#/trips', title: '旅行', icon: 'suitcase' }, // i18n-ok
+  { id: 'album', href: '#/album', title: 'アルバム', icon: 'album' }, // i18n-ok
+  { id: 'map', href: '#/map', title: '地図', icon: 'map' }, // i18n-ok
+  { id: 'settings', href: '#/settings', title: '設定', icon: 'settings' }, // i18n-ok
+];
+function gnav(active) {
+  return h('nav.gnav', { 'aria-label': tr('メインメニュー') }, GNAV.map((n) => h('a.gnav-item' + (n.id === active ? '.active' : ''),
+    { href: n.href, 'aria-current': n.id === active ? 'page' : null }, h('span.gnav-ic', icon(n.icon, 22)), h('span.gnav-label', tr(n.title)))));
+}
+/** アプリ全体の上部バー（ロゴと愛称）。back を渡すと戻るボタンを付ける */
+function pageBar({ back } = {}) {
+  return h('header.topbar.page-bar',
+    back ? h('a.icon-btn', { href: back, 'aria-label': tr('戻る'), onclick: (e) => { if (history.length > 1) { e.preventDefault(); history.back(); } } }, icon('back')) : null,
+    h('a.brand', { href: '#/' }, h('span.brand-name', 'TravelMemory'), h('span.brand-sub', tr('トラメモ'))));
+}
 /** 「**太字**」を含む訳文を strong 付きのノード列にする（文を断片に分けずに訳すため） */
 const rich = (s) => String(s).split('**').map((part, i) => (i % 2 ? h('strong', part) : part));
 /** 旅の期間の表示: 12/2(火) – 12/4(木)（3日間） */
@@ -53,17 +75,26 @@ async function route() {
   cleanup = null;
   document.querySelectorAll('.overlay').forEach((o) => o.remove()); // 開きっぱなしのモーダルを片付け
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
-  document.body.classList.toggle('in-trip', parts[0] === 'trip'); // スマホでは下部タブ分の余白を取る
+  const top = parts[0] || 'home';
+  document.body.classList.toggle('in-trip', top === 'trip');
+  document.body.classList.toggle('gl-dark-page', top === 'place');
   app.replaceChildren();
   window.scrollTo(0, 0);
   try {
-    if (parts[0] === 'trip' && parts[1]) await renderTrip(parts[1], parts[2] || 'plan', parts[3]);
-    else if (parts[0] === 'about') await renderAbout(app);
+    if (top === 'trip' && parts[1]) await renderTrip(parts[1], parts[2] || 'plan', parts[3]);
+    else if (top === 'about') await renderAbout(app);
+    else if (top === 'trips') await renderTrips();
+    else if (top === 'album') await renderAlbum(app, { bar: pageBar });
+    else if (top === 'place') await renderPlace(app, { bar: pageBar, tripId: parts[1], name: decodeURIComponent(parts[2] || ''), mediaId: parts[3] });
+    else if (top === 'map') await renderMap(app, { bar: pageBar, sub: parts[1] });
+    else if (top === 'settings') await renderSettings(app, { bar: pageBar, backupTrips, restoreFromFile, chooseLang });
     else await renderHome();
   } catch (e) {
     console.error(e);
     app.append(h('div.page', h('p.error', tr('エラーが発生しました: {msg}', { msg: e.message }))));
   }
+  const active = { trip: 'trips', place: 'album', about: 'settings' }[top] || (GNAV.some((n) => n.id === top) ? top : 'home');
+  app.append(gnav(active));
 }
 
 // ---------------- 旅行一覧 ----------------
@@ -83,60 +114,118 @@ async function maybeSeed() {
   if ((await db.getAll('trips')).length === 0) await addSample();
 }
 
-async function renderHome() {
-  await maybeSeed();
-  app.replaceChildren();
+// ---------------- 旅の状態（共通） ----------------
+const daysUntil = (d) => Math.round((new Date(d + 'T00:00:00') - new Date(ymd() + 'T00:00:00')) / 864e5);
+const phase = (t) => { const today = ymd(); return !t.startDate ? 'draft' : today < t.startDate ? 'upcoming' : today <= (t.endDate || t.startDate) ? 'ongoing' : 'past'; };
+const PHASE = () => ({ draft: [tr('日程未定'), ''], upcoming: [tr('計画中'), 'sky'], ongoing: [tr('旅行中'), 'accent'], past: [tr('思い出'), 'sun'] });
+
+async function loadTrips() {
   const trips = (await db.getAll('trips')).sort((a, b) => (b.startDate || '').localeCompare(a.startDate || ''));
   const allMedia = trips.length ? await db.getAll('media') : [];
   const coverOf = (t) => allMedia.find((m) => m.id === t.coverMediaId) || allMedia.find((m) => m.tripId === t.id && m.type === 'image');
-  const today = ymd();
+  return { trips, coverOf };
+}
 
-  const header = h('header.topbar',
-    h('div.brand', h('span.logo', icon('plane', 18)), h('span', h('span.b1', 'Travel'), h('span.b2', 'Memory'))),
-    h('button.btn.primary', { onclick: () => editTrip() }, icon('plus'), tr('旅をつくる')),
-    h('button.icon-btn', { onclick: openMenu, 'aria-label': tr('メニュー'), title: tr('メニュー') }, icon('menu')),
+/** 旅の横長カード: 左に写真・右に旅名・日付・状態 */
+function tripRow(t, cover) {
+  const p = phase(t);
+  const [label, tone] = PHASE()[p];
+  return h('a.trip-row', { href: `#/trip/${t.id}/plan` },
+    h('span.trip-row-img' + (cover ? '' : '.placeholder'), cover ? { style: { backgroundImage: `url(${mediaURL(cover, 'thumb')})` } } : {},
+      p === 'upcoming' ? h('span.badge', tr('あと{n}日', { n: daysUntil(t.startDate) })) : null),
+    h('span.trip-row-text',
+      h('strong', t.title),
+      t.startDate ? h('small', icon('plan', 14), `${fmtDate(t.startDate)} – ${fmtDate(t.endDate || t.startDate)}`) : null,
+      t.destination ? h('small', icon('map', 14), t.destination) : null,
+      h('span.chip' + (tone ? '.' + tone : ''), label)),
   );
+}
 
-  const daysUntil = (d) => Math.round((new Date(d + 'T00:00:00') - new Date(today + 'T00:00:00')) / 864e5);
-  const phase = (t) => !t.startDate ? 'draft' : today < t.startDate ? 'upcoming' : today <= (t.endDate || t.startDate) ? 'ongoing' : 'past';
-  const PHASE = { draft: [tr('日程未定'), ''], upcoming: [tr('計画中'), 'sky'], ongoing: [tr('旅行中'), 'accent'], past: [tr('思い出'), 'sun'] };
+/** キャッチコピーを 3 行までに分けて改行する */
+function catchLines(text) {
+  const parts = text.split(/(?<=[、。.!！])\s*/).filter(Boolean);
+  while (parts.length > 3) parts.splice(parts.length - 2, 2, parts.at(-2) + parts.at(-1));
+  return parts.flatMap((l, i) => (i ? [h('br'), l] : [l]));
+}
 
-  const grid = h('div.trip-grid', trips.map((t) => {
-    const cover = coverOf(t);
-    const p = phase(t);
-    return h('a.trip-card', { href: `#/trip/${t.id}/plan` },
-      h('div.trip-cover', cover ? { style: { backgroundImage: `url(${mediaURL(cover, 'thumb')})` } } : { class: 'placeholder' },
-        p === 'upcoming' ? h('span.badge', tr('あと{n}日', { n: daysUntil(t.startDate) })) : null),
-      h('div.trip-info',
-        h('div',
-          h('h3', t.title),
-          h('p.muted', [t.destination, t.startDate ? `${fmtDate(t.startDate)} – ${fmtDate(t.endDate || t.startDate)}` : ''].filter(Boolean).join(' · ')),
-        ),
-        h('span.chip' + (PHASE[p][1] ? '.' + PHASE[p][1] : ''), PHASE[p][0]),
-      ),
-    );
-  }));
-
+async function renderHome() {
+  await maybeSeed();
+  app.replaceChildren();
+  const { trips, coverOf } = await loadTrips();
   if (trips.length) ensurePersist();
-  app.append(header, h('main.page', await heroFor(trips, phase, daysUntil, coverOf),
-    trips.length ? h('div.home-head', h('h2', tr('旅の一覧')), h('span.eyebrow', 'Your journeys')) : null, // i18n-ok（英字の飾り見出し）
-    trips.length ? grid : empty('map', tr('まだ旅がありません'), tr('最初の旅を作って、計画を立てましょう。'),
-      h('div.toolbar', { style: { justifyContent: 'center' } },
-        h('button.btn.primary', { onclick: () => editTrip() }, icon('plus'), tr('新しい旅')),
-        h('button.btn', { onclick: async () => { await addSample(); route(); } }, tr('サンプルの旅を見る')))),
+  const ongoing = trips.find((t) => phase(t) === 'ongoing');
+  const next = trips.filter((t) => phase(t) === 'upcoming').sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
+  const focus = ongoing || next;
+  const heroTrip = focus && coverOf(focus) ? focus : trips.find((t) => coverOf(t));
+  const hero = h('section.home-hero' + (heroTrip ? '' : '.no-photo'), heroTrip ? { style: { backgroundImage: `url(${mediaURL(coverOf(heroTrip), 'full')})` } } : {},
+    h('div.home-hero-text',
+      h('span.eyebrow', 'TravelMemory'),
+      h('h1', catchLines(tr('旅を、計画する。楽しむ。残す。'))),
+      h('p', tr('大切な旅の記憶を、未来のあなたへ。'))));
+  const card = focus ? await nextCard(focus, !!ongoing) : null;
+  const cta = h('button.btn.primary.home-cta', { onclick: () => editTrip() }, icon('plus', 18), tr('新しい旅を記録する'));
+  const welcome = await welcomeBackCard(trips);
+  const safety = await safetyCards(trips, phase, daysUntil);
+  const recent = trips.length
+    ? h('section.home-recent',
+      h('div.home-head', h('div', h('span.eyebrow', 'Your journeys'), h('h2', tr('旅の一覧'))), // i18n-ok（英字の飾り見出し）
+        h('a.home-more', { href: '#/trips' }, tr('すべて見る'), icon('forward', 14))),
+      h('div.trip-rows', trips.slice(0, 3).map((t) => tripRow(t, coverOf(t)))))
+    : h('div.home-empty', h('p.muted', tr('最初の旅を作って、計画を立てましょう。')),
+      h('button.btn', { onclick: async () => { await addSample(); route(); } }, tr('サンプルの旅を見る')));
+  app.append(pageBar(), h('main.page.home', hero, card, cta, welcome, safety, ongoing ? await todayCard(ongoing) : null, recent));
+}
+
+/** 次の旅（旅行中ならその旅）のカード: あと n 日・予定・写真・予算 */
+async function nextCard(focus, isOngoing) {
+  const [plans, media] = await Promise.all([db.byTrip('plans', focus.id), db.byTrip('media', focus.id)]);
+  const budget = Number(focus.budget) || 0;
+  const left = daysUntil(focus.startDate);
+  // 数字だけ大きく見せる: 訳文を数字の位置で分けて b を挟む（c は単数・複数の判定用）
+  const [pre, post = ''] = tr('つぎの旅まで{n}日！', { n: '\u0001', c: left }).split('\u0001');
+  const stat = (ic, label, value) => h('span.next-stat', icon(ic, 20), h('small', label), h('b', value));
+  return h('a.next-card', { href: `#/trip/${focus.id}/${isOngoing ? 'journal' : 'plan'}`, 'aria-label': tr('{title} を開く', { title: focus.title }) },
+    h('span.eyebrow', isOngoing ? 'Now traveling' : 'Next journey'), // i18n-ok（英字の飾り見出し）
+    h('h2', focus.title),
+    isOngoing
+      ? h('p.next-left', tr('いまは旅の途中！'), ' ', h('b', tr('{n}日目', { n: tripDays(focus).indexOf(ymd()) + 1 })))
+      : h('p.next-left', pre, h('b', String(left)), post),
+    h('span.next-stats',
+      stat('plan', tr('予定数'), String(plans.length)),
+      stat('camera', tr('写真数'), String(media.length)),
+      stat('wallet', tr('予算'), budget ? yen(budget) : '—')),
+  );
+}
+
+/** 旅行中: 今日のしおり */
+async function todayCard(trip) {
+  const plans = await db.byTrip('plans', trip.id);
+  const todays = plans.filter((p) => p.date === ymd()).sort((a, b) => (a.time || '99').localeCompare(b.time || '99'));
+  return h('a.today-card', { href: `#/trip/${trip.id}/plan` },
+    h('div.today-head', icon('plan', 18), h('strong', tr('今日のしおり')), h('span.muted', fmtDate(ymd()))),
+    todays.length
+      ? h('ul.today-list', todays.slice(0, 4).map((p) => h('li' + (p.done ? '.done' : ''), h('span.today-time', p.time || '—'), h('span', p.title))),
+        todays.length > 4 ? h('li.muted', tr('ほか {n} 件', { n: todays.length - 4 })) : null)
+      : h('p.muted', tr('今日の予定はまだありません。計画に追加しましょう。')),
+  );
+}
+
+/** 旅の一覧（#/trips） */
+async function renderTrips() {
+  const { trips, coverOf } = await loadTrips();
+  app.append(pageBar(), h('main.page.trips-page',
+    h('div.trips-head',
+      h('div', h('span.eyebrow', 'Your journeys'), h('h1', tr('旅の一覧'))), // i18n-ok（英字の飾り見出し）
+      h('button.btn.primary', { onclick: () => editTrip() }, icon('plus'), tr('新しい旅'))),
+    trips.length
+      ? h('div.trip-rows.big', trips.map((t) => tripRow(t, coverOf(t))))
+      : empty('suitcase', tr('まだ旅がありません'), tr('最初の旅を作って、計画を立てましょう。'),
+        h('button.btn', { onclick: async () => { await addSample(); route(); } }, tr('サンプルの旅を見る'))),
   ));
 }
 
-/** ホームの見出し: 旅行中 → 「いまは〜の途中」、次の旅あり → カウントダウン＋数字タイル、それ以外 → キャッチコピー */
-async function heroFor(trips, phase, daysUntil, coverOf) {
-  const card = await welcomeBackCard(trips, phase, daysUntil);
-  const safety = await safetyCards(trips, phase, daysUntil); // データを守る注意（おかえりカードの下）
-  const hero = await heroMain(trips, phase, daysUntil, coverOf);
-  return h('div', hero, card, safety);
-}
-
-/** 旅が終わって30日以内、まだ旅アルバムを作っていなければ「おかえり」カードを出す */
-async function welcomeBackCard(trips, phase, daysUntil) {
+/** おかえりカード: 旅が終わって30日以内、まだ旅アルバムを作っていなければ出す */
+async function welcomeBackCard(trips) {
   const recent = trips
     .filter((t) => phase(t) === 'past' && -daysUntil(t.endDate || t.startDate) <= 30)
     .sort((a, b) => (b.endDate || '').localeCompare(a.endDate || ''))[0];
@@ -146,77 +235,8 @@ async function welcomeBackCard(trips, phase, daysUntil) {
   return h('a.welcome-card', { href: `#/trip/${recent.id}/book/new` },
     h('span.welcome-icon', icon('sparkle', 26)),
     h('span.welcome-text', h('strong', tr('おかえりなさい！')), h('span', tr('「{title}」の旅アルバムを作ろう', { title: recent.title }))),
-    h('span.btn.primary.small', icon('album', 14), tr('つくる')),
+    h('span.btn.small', icon('album', 14), tr('つくる')),
   );
-}
-
-/** 見出しの写真: 旅のカバー写真を敷く（無ければ黒い地） */
-function heroBox(cover, ...children) {
-  return h('div.hero' + (cover ? '' : '.no-photo'), cover ? { style: { backgroundImage: `url(${mediaURL(cover, 'full')})` } } : {}, ...children);
-}
-
-async function heroMain(trips, phase, daysUntil, coverOf) {
-  const ongoing = trips.find((t) => phase(t) === 'ongoing');
-  const next = trips.filter((t) => phase(t) === 'upcoming').sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
-  const focus = ongoing || next;
-  if (!focus) {
-    const last = trips.find((t) => coverOf(t));
-    return heroBox(last ? coverOf(last) : null,
-      h('span.eyebrow', 'TravelMemory'),
-      h('h1', tr('旅の思い出を、ずっと大切に。')),
-      h('p.muted', tr('計画 → お金 → 旅の記録 → アルバム → 思い出ムービー')),
-      h('button.hero-cta', { onclick: () => editTrip() }, tr('新しい旅を記録する'), icon('forward', 16)));
-  }
-  const [plans, media, expenses] = await Promise.all([db.byTrip('plans', focus.id), db.byTrip('media', focus.id), db.byTrip('expenses', focus.id)]);
-  // 予算タイル: 実際の支出があればそれを、まだなければ計画の費用を使う
-  const spent = expenses.length
-    ? totalJPY(expenses, focus.currencies || [])
-    : plans.reduce((s, p) => s + (Number(p.cost) || 0), 0);
-  const budget = Number(focus.budget) || 0;
-  // 数字だけ大きく見せる: 訳文を数字の位置で分けて span.count を挟む（c は単数・複数の判定用）
-  const left = daysUntil(focus.startDate);
-  const [pre, post = ''] = tr('つぎの旅まで{n}日！', { n: '\u0001', c: left }).split('\u0001');
-  const title = ongoing
-    ? h('h1', tr('いまは旅の途中！'))
-    : h('h1', pre, h('span.count', String(left)), post);
-  const todays = ongoing ? plans.filter((p) => p.date === ymd()).sort((a, b) => (a.time || '99').localeCompare(b.time || '99')) : [];
-  const shiori = ongoing ? h('a.today-card', { href: `#/trip/${focus.id}/plan` },
-    h('div.today-head', icon('plan', 18), h('strong', tr('今日のしおり')), h('span.muted', fmtDate(ymd()))),
-    todays.length
-      ? h('ul.today-list', todays.slice(0, 4).map((p) => h('li' + (p.done ? '.done' : ''), h('span.today-time', p.time || '—'), h('span', p.title))),
-        todays.length > 4 ? h('li.muted', tr('ほか {n} 件', { n: todays.length - 4 })) : null)
-      : h('p.muted', tr('今日の予定はまだありません。計画に追加しましょう。')),
-  ) : null;
-  return h('div',
-    heroBox(coverOf(focus),
-      h('span.eyebrow', ongoing ? 'Now traveling' : 'Next journey'), // i18n-ok（英字の飾り見出し）
-      title,
-      h('p.muted', ongoing
-        ? tr('{title}（{n}日目）', { title: focus.title, n: tripDays(focus).indexOf(ymd()) + 1 })
-        : tr('{title} · {date} 出発', { title: focus.title, date: fmtDate(focus.startDate) })),
-    ),
-    h('a.hero-stats', { href: `#/trip/${focus.id}/${ongoing ? 'journal' : 'plan'}`, 'aria-label': tr('{title} を開く', { title: focus.title }) },
-      h('div.stat.coral', tr('予定'), h('b', String(plans.length))),
-      h('div.stat.sky', tr('写真'), h('b', String(media.length))),
-      h('div.stat.sun', tr('予算'), h('b', budget ? `${Math.round((spent / budget) * 100)}%` : '—')),
-    ),
-    shiori,
-  );
-}
-
-// ---------------- メニュー / バックアップ ----------------
-function openMenu() {
-  const item = (ic, label, desc, fn) => h('button.menu-item', { onclick: () => { m.close(); fn(); } },
-    icon(ic, 20), h('span', h('strong', label), h('small.muted', desc)));
-  const m = modal({
-    title: tr('メニュー'),
-    content: h('div.menu-list',
-      item('download', tr('すべてバックアップ'), tr('旅・写真・動画を 1 つのファイルに保存'), () => backupTrips()),
-      item('upload', tr('ファイルから読み込む'), tr('バックアップや、同行者から届いた旅ファイル'), restoreFromFile),
-      item('globe', tr('言語') + (lang === 'en' ? '' : ' / Language'), LANGS.find((x) => x.code === lang).name, chooseLang),
-      item('info', tr('このアプリについて'), tr('使い方・プライバシー・利用規約・保存容量'), () => navigate('#/about')),
-    ),
-  });
 }
 
 /** 言語の切り替え（「端末に合わせる」+ 5 言語）。選ぶと再読み込みして表示し直す */
@@ -299,7 +319,7 @@ function shareTrip(trip) {
   modal({
     title: tr('同行者に旅を渡す'),
     content: h('div.form',
-      h('p', tr('旅ファイルを LINE などで送ると、相手の TravelMemory で、ホーム右上の「メニュー → ファイルから読み込む」から読み込めます。')),
+      h('p', tr('旅ファイルを LINE などで送ると、相手の TravelMemory の「設定 → ファイルから読み込む」から読み込めます。')),
       h('div.share-opts',
         opt(false, tr('写真なし（おすすめ）'), tr('予定・支出・記録・メンバー。軽いのでそのまま送れます')),
         opt(true, tr('写真・動画も入れる'), tr('ファイルが大きくなります')),
@@ -311,7 +331,7 @@ function shareTrip(trip) {
         toast(tr('旅ファイルを作っています…'));
         const blob = await exportTrips([trip.id], { media: withMedia });
         const name = backupName(trip.title).replace('.tmbackup', withMedia ? '.tmbackup' : '-share.tmbackup');
-        const r = await shareFile(blob, name, { title: tr('旅ファイル「{title}」', { title: trip.title }), text: tr('「{title}」の旅ファイルです。TravelMemory で、ホーム右上の「メニュー → ファイルから読み込む」から読み込めます。', { title: trip.title }) });
+        const r = await shareFile(blob, name, { title: tr('旅ファイル「{title}」', { title: trip.title }), text: tr('「{title}」の旅ファイルです。TravelMemory の「設定 → ファイルから読み込む」から読み込めます。', { title: trip.title }) });
         if (r === 'saved') toast(tr('ファイルを保存しました（{size} MB）。LINE などで送ってください', { size: mbText(blob.size) }), 4500);
       },
     }],
@@ -427,7 +447,7 @@ function showIOSGuide() {
         h('li', rich(tr('右上の **「追加」** を押します。'))),
         h('li', tr('ホーム画面にできた TravelMemory のアイコンから開きます。')),
       ),
-      h('p', rich(tr('**すでに旅を作っている場合**：ホーム画面のアプリと Safari ではデータが別々です。先にこの画面で「すべてバックアップ」してから、ホーム画面のアプリで「メニュー → ファイルから読み込む」を使ってください。'))),
+      h('p', rich(tr('**すでに旅を作っている場合**：ホーム画面のアプリと Safari ではデータが別々です。先にこの画面で「すべてバックアップ」してから、ホーム画面のアプリで「設定 → ファイルから読み込む」を使ってください。'))),
       h('p.hint', tr('ホーム画面から開いたアプリでは、データが自動で消えることはありません。')),
     ),
     actions: [{ label: tr('すべてバックアップ'), onClick: () => { backupTrips(); } }, { label: tr('わかった'), primary: true }],
@@ -443,7 +463,7 @@ async function renderTrip(tripId, tab, sub) {
   const days = tripDays(trip);
 
   const header = h('header.topbar.trip-bar',
-    h('a.icon-btn', { href: '#/', 'aria-label': tr('旅の一覧へ') }, icon('back')),
+    h('a.icon-btn', { href: '#/trips', 'aria-label': tr('旅の一覧へ') }, icon('back')),
     h('div.trip-title',
       h('h2', trip.title),
       h('small.muted', [trip.destination, days.length ? rangeText(days) : ''].filter(Boolean).join(' · ')),
@@ -457,7 +477,7 @@ async function renderTrip(tripId, tab, sub) {
   }));
 
   const root = h('main.page.view-' + view.id);
-  app.append(header, tabs, root);
+  app.append(header, view.id === 'plan' && !sub ? await tripHero(trip, days) : null, tabs, root);
 
   const ctx = {
     trip, tripId, sub, navigate,
@@ -473,6 +493,28 @@ async function renderTrip(tripId, tab, sub) {
   cleanup = await view.render(root, ctx);
 }
 
+/** 旅行詳細の見出し（計画タブの上）: 表紙写真・旅名・日付・行き先・概要 */
+async function tripHero(trip, days) {
+  const media = await db.byTrip('media', trip.id);
+  const cover = media.find((m) => m.id === trip.coverMediaId) || media.find((m) => m.type === 'image');
+  const fact = (ic, label, value) => h('div.trip-fact', icon(ic, 20), h('small', label), h('b', value));
+  return h('section.trip-hero',
+    h('div.trip-hero-img' + (cover ? '' : '.placeholder'), cover ? { style: { backgroundImage: `url(${mediaURL(cover, 'full')})` } } : {}),
+    h('div.trip-hero-body',
+      h('h1', trip.title),
+      h('p.trip-hero-meta',
+        days.length ? h('span', icon('plan', 15), `${fmtDate(days[0])} – ${fmtDate(days.at(-1))}`) : null,
+        trip.destination ? h('span', icon('map', 15), trip.destination) : null),
+      h('div.trip-facts',
+        fact('clock', tr('日程'), days.length ? tr('{n}日間', { n: days.length }) : tr('日程未定')),
+        fact('map', tr('エリア'), trip.destination || '—'),
+        fact('wallet', tr('予算'), trip.budget ? yen(trip.budget) : '—')),
+      trip.notes ? h('p.trip-hero-notes', trip.notes) : null,
+    ),
+  );
+}
+
+applyTheme();
 window.addEventListener('hashchange', route);
 initNative();
 route();

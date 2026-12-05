@@ -18,7 +18,7 @@ const transNote = () => (lang === 'ja' ? null : h('p.hint', t('この翻訳は�
 
 export default async function renderAbout(app) {
   const header = h('header.topbar',
-    h('a.icon-btn', { href: '#/', 'aria-label': t('旅の一覧へ') }, icon('back')),
+    h('a.icon-btn', { href: '#/settings', 'aria-label': t('戻る') }, icon('back')),
     h('div.trip-title', h('h2', t('このアプリについて')), h('small.muted', `TravelMemory ${APP_VERSION}`)),
   );
 

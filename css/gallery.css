@@ -1,0 +1,59 @@
+/* アルバム（すべての旅）と場所ごとの写真詳細  接頭辞: gl- */
+.gl-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 10px 0 18px; flex-wrap: wrap; }
+.gl-head h1 { font-size: 30px; letter-spacing: .04em; }
+.gl-head p { font-size: 13px; margin-top: 2px; }
+.gl-count { font-size: 12px; }
+
+.gl-places { margin-bottom: 18px; }
+.gl-sec-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+.gl-sec-head h2 { font-size: 18px; }
+.gl-place-row { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x proximity; scrollbar-width: thin; }
+.gl-place { flex: 0 0 132px; display: flex; flex-direction: column; gap: 2px; min-width: 0; scroll-snap-align: start; }
+.gl-place-img { aspect-ratio: 4 / 5; border-radius: 12px; background: center/cover no-repeat var(--surface-2); box-shadow: var(--shadow); margin-bottom: 4px; }
+.gl-place strong { font-family: var(--serif); font-weight: 500; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gl-place small { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.gl-filters { display: flex; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+.gl-filter { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 46px; padding: 8px 4px; border: none; border-bottom: 2px solid transparent; margin-bottom: -1px;
+  background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.gl-filter.active { color: var(--accent); border-bottom-color: var(--gold); font-weight: 700; }
+.gl-filter:hover { color: var(--text); }
+
+.gl-trip-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 24px 0 4px; }
+.gl-trip-head h2 { font-size: 20px; min-width: 0; overflow-wrap: anywhere; }
+.gl-more { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 700; color: var(--accent); white-space: nowrap; }
+.gl-day-head { display: flex; align-items: center; gap: 8px; margin: 14px 0 8px; font-size: 14px; font-weight: 700; }
+.gl-day-head .icon { color: var(--accent); }
+.gl-rule { flex: 1; height: 1px; background: var(--ink-line); }
+.gl-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; }
+@media (min-width: 761px) { .gl-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; } }
+.gl-thumb { position: relative; aspect-ratio: 1; background: center/cover no-repeat var(--surface-2); border-radius: 4px; }
+.gl-play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+  background: rgba(16, 32, 24, .6); color: #f3ede0; border: 1px solid rgba(227, 205, 156, .6); }
+.gl-fav { position: absolute; right: 5px; top: 5px; color: #f3ede0; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .5)); }
+.gl-none { padding: 30px 0; text-align: center; }
+
+/* ---- 場所ごとの写真詳細（フォレストグリーンの画面） ---- */
+body.gl-dark-page { background: var(--chrome-bg); }
+.gl-detail { max-width: 760px; padding-top: 0; color: var(--chrome-fg); }
+.gl-hero { margin: 0 -16px; aspect-ratio: 4 / 3; max-height: 62vh; background: #13251c; border-bottom: 1px solid color-mix(in srgb, var(--gold) 60%, transparent); }
+.gl-hero img, .gl-hero video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.gl-hero video { object-fit: contain; background: #000; }
+.gl-info { display: flex; flex-direction: column; gap: 10px; padding: 22px 2px 8px; }
+.gl-info .eyebrow { color: var(--gold-2); }
+.gl-info h1 { position: relative; font-size: 34px; letter-spacing: .08em; padding-bottom: 12px; overflow-wrap: anywhere; }
+.gl-info h1::after { content: ""; position: absolute; left: 0; bottom: 0; width: 140px; height: 1px; background: var(--gold); }
+.gl-when { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--chrome-fg); }
+.gl-when .icon { color: var(--gold-2); }
+.gl-memo { margin: 6px 0; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--gold) 50%, transparent); border-radius: 14px; background: color-mix(in srgb, var(--chrome-2) 60%, transparent); }
+.gl-memo-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; color: var(--gold-2); }
+.gl-memo-head strong { font-family: var(--serif); font-weight: 500; font-size: 16px; }
+.gl-memo p { font-size: 14px; line-height: 1.8; }
+.gl-strip-label { font-size: 12px; color: var(--chrome-muted); letter-spacing: .06em; margin-bottom: 6px; }
+.gl-strip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; }
+.gl-strip-item { position: relative; flex: 0 0 84px; aspect-ratio: 3 / 4; border-radius: 10px; border: 2px solid transparent; background: center/cover no-repeat var(--chrome-2); cursor: pointer; padding: 0; }
+.gl-strip-item.active { border-color: var(--gold); }
+.gl-links { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.gl-detail .btn { background: transparent; color: var(--chrome-fg); border-color: color-mix(in srgb, var(--gold) 55%, transparent); }
+.gl-detail .btn:hover { background: var(--chrome-2); }
+.gl-detail .empty, .gl-detail .empty h3 { color: var(--chrome-fg); }

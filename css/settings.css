@@ -1,0 +1,30 @@
+/* 設定  接頭辞: st- */
+.st-page { max-width: 640px; }
+.st-head { display: flex; flex-direction: column; align-items: center; gap: 2px; margin: 14px 0 20px; text-align: center; }
+.st-head h1 { font-size: 34px; letter-spacing: .24em; padding-left: .24em; }
+.st-head .eyebrow { letter-spacing: .42em; padding-left: .42em; }
+.st-profile { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; padding: 14px; background: var(--surface); border: 1px solid var(--ink-line); border-radius: 18px; box-shadow: var(--shadow); color: var(--text); }
+.st-profile > .icon { color: var(--muted); }
+.st-photo { flex-shrink: 0; width: 84px; height: 84px; border-radius: 12px; background: center/cover no-repeat var(--surface-2); }
+.st-photo.empty { display: grid; place-items: center; background: var(--chrome-bg); color: var(--gold-2); }
+.st-profile-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.st-profile-text strong { font-family: var(--serif); font-weight: 500; font-size: 19px; letter-spacing: .06em; }
+.st-profile-text span { font-size: 13px; color: var(--muted); }
+.st-list { margin-bottom: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; box-shadow: var(--shadow); }
+.st-cap { padding: 12px 16px 2px; font-size: 11px; font-weight: 700; letter-spacing: .12em; color: var(--muted); }
+.st-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 12px 16px; border: none; border-top: 1px solid var(--border); background: none; color: var(--text); font: inherit; text-align: left; }
+.st-list > .st-row:first-child, .st-cap + .st-row { border-top: none; }
+button.st-row { cursor: pointer; }
+button.st-row:hover { background: var(--surface-2); }
+.st-row > .icon { color: var(--muted); }
+.st-ic { display: grid; place-items: center; color: var(--accent); }
+.st-label { flex: 1; min-width: 0; }
+.st-value { font-size: 13px; color: var(--muted); text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
+.st-theme { flex-wrap: wrap; }
+.st-seg { display: inline-flex; padding: 2px; border: 1px solid var(--ink-line); border-radius: 999px; }
+.st-seg-opt { position: relative; cursor: pointer; }
+.st-seg-opt input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.st-seg-opt span { display: inline-flex; align-items: center; min-height: 32px; padding: 4px 12px; border-radius: 999px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.st-seg-opt:has(input:checked) span { background: var(--gold); color: var(--accent-text); font-weight: 700; }
+.st-seg-opt input:focus-visible + span { outline: 2px solid var(--gold); outline-offset: 2px; }
+.st-foot { margin: 22px 0 8px; text-align: center; font-size: 12px; letter-spacing: .06em; }
