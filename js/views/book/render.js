@@ -955,6 +955,19 @@ const MAG = {
     MAG.head(R, MAG.dayHead(R));
     const vt = page.title || page.meta?.place || firstPlace(R.place) || '';
     const a = clamp(aspectOf(R, id), 0.66, 1.5);
+    if (a > 1.05) {
+      // 横長: 幅いっぱいに大きく（少しだけ切り抜く）、下に明朝の地名とキャプション
+      const ph = Math.round(CW / Math.min(a, 1.15));
+      photo(R, id, L, TOP, CW, ph);
+      let y = TOP + ph + 70;
+      if (vt) {
+        const t = fit(R, 'head', vt, { max: 56, min: 34, maxW: CW, maxLines: 1, track: 0.08 });
+        g.fillStyle = T.ink; drawLines(R, t, L, y + t.size * ASC, 0); y += t.size + 36;
+      }
+      hline(g, L, L + 60, y, T.accent, 1);
+      MAG.cap(R, id, L, y + 44, CW);
+      return;
+    }
     if (vt && VERT && vertFits(vt, CH - 80)) {
       // 縦書きの地名は右上から、写真は左下へ（対角線の構図）
       const pw = 740;
@@ -1596,30 +1609,41 @@ const CLASSIC = {
     const { page } = R;
     const id = page.mediaIds?.[0];
     if (page.variant === 'full') { photo(R, id, 0, 0, PAGE_W, PAGE_H); return; }
-    // 写真を大きく左に寄せ、右の余白に縦書きの地名（横書きの言語は枠付きの英字ラベルを上に）
+    // 写真はページいっぱいに（縦横比は少しだけ切り抜いて合わせる）。余白は地名と日付だけに使う
     const { g, T } = R;
     const a = clamp(aspectOf(R, id), 0.66, 1.5);
     const vt = page.title || page.meta?.place || firstPlace(R.place) || '';
     const foot = [CLASSIC.dayHead(R), captionOf(R, id)].filter(Boolean).join('  ·  ');
+    if (a > 1.05) {
+      // 横長: 上に幅いっぱい、下の帯に枠付きの地名と日付
+      const h = Math.round(CIW / Math.min(a, 1.15));
+      photo(R, id, CM, CM, CIW, h);
+      const y = CM + h + CG, bh = CBOT - y;
+      const lab = vt ? measureLabel(R, vt, { size: 52, min: 30, maxW: CIW - 80 }) : null;
+      const total = (lab ? lab.h : 0) + (foot ? 56 : 0);
+      const top = y + (bh - total) / 2;
+      if (lab) drawLabel(R, lab, PAGE_W / 2, top, { align: 'center' });
+      CLASSIC.small(R, foot, PAGE_W / 2, top + (lab ? lab.h : 0) + 50, 'center', 0.6, 18, CIW - 80);
+      return;
+    }
     if (vt && VERT && vertFits(vt, CH - 80)) {
+      // 縦長: 左に高さいっぱい、右の余白に縦書きの地名
       const n = Array.from(vt).length, size = clamp(Math.floor((CH - 80) / (n * 1.15)), 30, 56);
-      const pw = R_ - L - size - 90;
-      const ph = Math.round(Math.min(pw / Math.max(a, 0.75), CH - 110));
-      const py = Math.round(BOT - 110 - ph); // 縦書きの地名は右上、写真は左下（対角線の構図）
-      photo(R, id, L, py, pw, ph);
+      const pw = R_ - L - size - 90, ph = CH - 110;
+      photo(R, id, L, TOP, pw, ph);
       setFont(R, 'head', size); g.fillStyle = T.ink;
       vtext(g, vt, R_ - size / 2, TOP, size, size * 0.15);
       vline(g, R_ - size - 34, TOP, TOP + 120, rgba(T.ink, 0.6), 1);
-      hline(g, L, L + 60, py + ph + 44, rgba(T.ink, 0.6), 1);
-      CLASSIC.small(R, foot, L, py + ph + 86, 'left', 0.6, 18, pw);
+      hline(g, L, L + 60, TOP + ph + 44, rgba(T.ink, 0.6), 1);
+      CLASSIC.small(R, foot, L, TOP + ph + 86, 'left', 0.6, 18, pw);
       return;
     }
     let top = TOP;
     if (vt) { const lab = measureLabel(R, vt, { size: 36, maxW: CW }); drawLabel(R, lab, L, TOP); top += lab.h + 56; }
-    const [w, h] = fitBox(a, CW, BOT - 110 - top);
-    photo(R, id, L, top, w, h);
+    const h = BOT - 110 - top, w = Math.min(CW, Math.round(h * Math.max(a, 0.8)));
+    photo(R, id, L + (CW - w) / 2, top, w, h);
     hline(g, L, L + 60, top + h + 44, rgba(T.ink, 0.6), 1);
-    CLASSIC.small(R, foot, L, top + h + 86, 'left', 0.6, 18, w);
+    CLASSIC.small(R, foot, L, top + h + 86, 'left', 0.6, 18, CW);
   },
   photo2(R) {
     const ids = (R.page.mediaIds || []).slice(0, 2);
@@ -1632,14 +1656,26 @@ const CLASSIC = {
       ids.forEach((id, k) => photo(R, id, CM, CBOT - area + k * (h + CG), CIW, h));
       return;
     }
-    // 縦長・正方形は同じ高さで横に並べ、下に揃える。上の余白にラベル
-    const rowH = Math.min(area, (CIW - CG) / ((a[0] || 1) + (a[1] || 1)));
-    if (s) {
-      CLASSIC.row(R, ids, CM, CBOT, CIW, rowH);
-      CLASSIC.band(R, s, CM, CM, CIW, CIH - rowH - CG);
-    } else {
-      CLASSIC.row(R, ids, CM, CBOT - (CIH - rowH) / 2, CIW, rowH);
+    const land = a.map((x) => x > 1.05);
+    if (a.length === 2 && land[0] !== land[1]) {
+      // 横長と縦長: 上に横長を幅いっぱい、下の段に縦長と枠付きのラベル（写真は少しだけ切り抜く）
+      const [li, pi] = land[0] ? [0, 1] : [1, 0];
+      const bh = Math.round((CIH - CG) * 0.47), th = CIH - CG - bh, pw = Math.round(bh * 0.82);
+      photo(R, ids[li], CM, CM, CIW, th);
+      const px = li === 0 ? CM : CM + CIW - pw; // 撮った順に左上 → 右下
+      photo(R, ids[pi], px, CBOT - bh, pw, bh);
+      const cx = li === 0 ? CM + pw + CG : CM, cw = CIW - pw - CG;
+      if (s) CLASSIC.band(R, s, cx, CBOT - bh, cw, bh);
+      else CLASSIC.small(R, CLASSIC.dayHead(R), cx + cw / 2, CBOT - bh / 2, 'center', 0.55, 18, cw - 40);
+      return;
     }
+    // 縦長 2 枚: 横に並べ、高さはラベル帯（低め）を除いていっぱいに（少しだけ切り抜く）
+    const band = s ? Math.min(300, CIH - Math.round((CIW - CG) / ((a[0] || 1) + (a[1] || 1)))) : 0;
+    const rowH = Math.min(CIH - band - (s ? CG : 0), Math.round(((CIW - CG) / 2) / 0.55));
+    const w2 = (CIW - CG) / 2;
+    const top = s ? CM + band + CG : CM + (CIH - rowH) / 2;
+    ids.forEach((id, k) => photo(R, id, CM + k * (w2 + CG), top, w2, rowH));
+    if (s) CLASSIC.band(R, s, CM, CM, CIW, CBOT - rowH - CG - CM);
   },
   photo3(R) {
     const ids = R.page.mediaIds || [];

@@ -159,7 +159,7 @@ function openerScore(m) {
  * 旅程が無い、または旅程内の写真が半分未満なら撮影日ごとにまとめる。
  * @returns {{ key, date, label, index, photos[] }[]}
  */
-export function groupDays(photos, trip, useTrip = checkPhotoDates({ trip, media: photos }).useTrip) {
+export function groupDays(photos, trip, useTrip = checkPhotoDates({ trip, media: photos }).useTrip, loose = false) {
   const days = tripDayList(trip);
   const byDate = () => {
     // 撮影日ごと。「n日目」は最初の撮影日から数える（写真の無い日があっても日付と食い違わない）
@@ -174,12 +174,16 @@ export function groupDays(photos, trip, useTrip = checkPhotoDates({ trip, media:
   const out = days.map((d, i) => ({ key: d, date: d, label: t('{n}日目', { n: i + 1 }), index: i + 1, photos: [] }));
   const before = { key: 'before', date: '', label: t('出発前'), index: null, photos: [] };
   const after = { key: 'after', date: '', label: t('帰ったあと'), index: null, photos: [] };
+  const stray = []; // 撮影日時が当てにならず、旅の日に入らない写真
   for (const m of photos) {
     const d = ymdOf(tms(m)), n = dayNum(d);
-    if (n < first) { if (first - n <= OUTSIDE_DAYS) before.photos.push(m); }
+    if (loose && (n < first || n > last)) stray.push(m);
+    else if (n < first) { if (first - n <= OUTSIDE_DAYS) before.photos.push(m); }
     else if (n > last) { if (n - last <= OUTSIDE_DAYS) after.photos.push(m); }
     else out[n - first].photos.push(m);
   }
+  // 並び順のまま旅の日数で等分する（1 日の旅なら全部その日）
+  stray.forEach((m, i) => out[Math.min(out.length - 1, Math.floor((i * out.length) / stray.length))].photos.push(m));
   before.date = before.photos[0] ? ymdOf(tms(before.photos[0])) : '';
   after.date = after.photos[0] ? ymdOf(tms(after.photos[0])) : '';
   return [before.photos.length ? before : null, ...out, after.photos.length ? after : null].filter(Boolean);
@@ -317,7 +321,7 @@ export function planBook({ trip = {}, media = [], plans = [], entries = [], expe
   const reuseCover = photos.length <= 12; // 写真が少ないときは表紙の写真も中で使う
   // 日付の出どころは 1 つ: 旅程が写真に合っていれば旅程、合っていなければ写真の撮影日
   const dates = checkPhotoDates({ trip, media: images });
-  const groups = groupDays(photos, trip, dates.useTrip);
+  const groups = groupDays(photos, trip, dates.useTrip, dates.loose);
   const tripDays = dates.useTrip ? tripDayList(trip) : [];
   const range = dates.range; // 表紙・裏表紙に表示する期間（描画側は meta.dateRange を優先する）
 
@@ -543,16 +547,26 @@ function mostCommon(list, min = 1) {
  * - mismatch: 写真があるのに旅程が無い、または写真の半分より多くが旅程外
  * - range: アルバムに表示する期間 {start, end}（'YYYY-MM-DD'）。useTrip なら旅程、そうでなければ撮影日の最初〜最後
  */
+/** 撮影日時が当てにならないか: 3 割以上の写真が、前の写真と 10 秒以内（撮影日時が無く、取り込んだ時刻が入っている） */
+function looseDates(imgs) {
+  if (imgs.length < 5) return false;
+  const ts = imgs.map(tms).sort((a, b) => a - b);
+  let close = 0;
+  for (let i = 1; i < ts.length; i++) if (ts[i] - ts[i - 1] <= DUP_MS) close++;
+  return close > imgs.length * BURST_MAX_SHARE;
+}
 export function checkPhotoDates({ trip = {}, media = [] } = {}) {
   const imgs = media.filter((m) => m && m.type !== 'video' && tms(m));
   const ds = imgs.map((m) => ymdOf(tms(m))).sort();
   const photoStart = ds[0] || '', photoEnd = ds.at(-1) || '';
   const tripStart = trip.startDate || '', tripEnd = trip.endDate || trip.startDate || '';
   const outside = tripStart ? ds.filter((d) => d < tripStart || d > tripEnd).length : ds.length;
-  const mismatch = ds.length > 0 && (!tripStart || outside > ds.length / 2);
+  // 撮影日時が当てにならない（取り込んだ時刻がそろっている）ときは、旅程の日付を使う
+  const loose = !!tripStart && looseDates(imgs);
+  const mismatch = ds.length > 0 && (!tripStart || outside > ds.length / 2) && !loose;
   const useTrip = !!tripStart && !mismatch;
   const range = useTrip ? { start: tripStart, end: tripEnd } : photoStart ? { start: photoStart, end: photoEnd } : null;
-  return { mismatch, useTrip, noDates: !tripStart, photoStart, photoEnd, tripStart, tripEnd, outside, total: ds.length, range };
+  return { mismatch, useTrip, loose, noDates: !tripStart, photoStart, photoEnd, tripStart, tripEnd, outside, total: ds.length, range };
 }
 
 /** ページ数の目安（写真が少ない旅は下回ることがある） */
