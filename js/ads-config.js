@@ -8,7 +8,7 @@
 export const ADS = {
   /** アプリ版（Android / iPhone）の AdMob */
   native: {
-    mode: 'test',
+    mode: 'production',
     /** 広告を出す画面（URL の先頭: '#/' のホームは 'home'） */
     screens: ['home'],
     /** バナーの広告ユニット ID */
@@ -16,7 +16,7 @@ export const ADS = {
       // Google のデモ用広告ユニット（いつもテスト広告が返る）
       test: { android: 'ca-app-pub-3940256099942544/6300978111', ios: 'ca-app-pub-3940256099942544/2934735716' },
       // 本番（AdMob で広告ユニットを作ったら入れる）
-      production: { android: '', ios: '' },
+      production: { android: 'ca-app-pub-7886878405426918/9207183743', ios: 'ca-app-pub-7886878405426918/9959274042' },
     },
   },
   /** Web 版の AdSense（審査に通ったら client・slot を入れて enabled: true） */

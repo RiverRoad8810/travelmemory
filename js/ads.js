@@ -52,6 +52,13 @@ async function start() {
     let info = await ad.requestConsentInfo();
     if (info.isConsentFormAvailable && info.status === 'REQUIRED') info = await ad.showConsentForm();
     if (!info.canRequestAds) return false;
+    // iOS: 追跡の許可（ATT）を、同意フォームのあと・初期化の前に一度だけ聞く。失敗しても広告は出す
+    if (platform() === 'ios') {
+      try {
+        const att = await ad.trackingAuthorizationStatus();
+        if (att?.status === 'notDetermined') await ad.requestTrackingAuthorization();
+      } catch (e) { console.warn('[ads] ATT failed', e); }
+    }
     await ad.initialize({ initializeForTesting: ADS.native.mode !== 'production' });
     await ad.addListener('bannerAdSizeChanged', (size) => setSpace(visible ? size?.height : 0)); // 隠したあとに届いた通知では帯を出さない
     await ad.addListener('bannerAdFailedToLoad', () => setSpace(0));

@@ -1,6 +1,6 @@
 // Service Worker: アプリ本体をキャッシュしてオフラインでも起動できるようにする。
 // 方針: ネットワーク優先（常に最新）→ 失敗したらキャッシュ。ファイルを追加したら SHELL と VERSION を更新する。
-const VERSION = 'tm-v1.0.5';
+const VERSION = 'tm-v1.0.9';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'css/style.css', 'css/planner.css', 'css/money.css', 'css/journal.css', 'css/album.css', 'css/works.css', 'css/book.css', 'css/slideshow.css', 'css/vlog.css', 'css/gallery.css', 'css/map.css', 'css/settings.css', 'css/stay.css',

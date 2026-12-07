@@ -7,10 +7,11 @@ import { t, lang, locale } from './i18n.js';
 // ▼ 公開前に必ず設定してください（空のままだと「未設定」と表示されます）
 const OPERATOR = 'RiverRoad';      // 運営者名（個人名・屋号など）
 const CONTACT = 'travelmemory.support@gmail.com';      // 問い合わせ先（メールアドレスやフォームの URL）
-const POLICY_DATE = '2026-12-06'; // 制定日・改定日（表示は言語に合わせて整形）
+const POLICY_DATE = '2026-12-06'; // 制定日（表示は言語に合わせて整形）
+const POLICY_REVISED = '2026-12-08'; // プライバシーポリシーの改定日（iPhone 版の広告・トラッキングの許可を追記）
 
 const unset = (v) => v || t('（公開前に設定してください）');
-const policyDate = () => new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(POLICY_DATE + 'T00:00:00'));
+const policyDate = (d = POLICY_DATE) => new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(d + 'T00:00:00'));
 /** 「**太字**」を含む訳文を strong 付きのノード列にする（文を断片に分けずに訳すため） */
 const rich = (s) => String(s).split('**').map((part, i) => (i % 2 ? h('strong', part) : part));
 /** 日本語以外では、規約・ポリシーの冒頭に「日本語版が優先」の注記を入れる */
@@ -103,10 +104,10 @@ export function policy() {
     h('h4', t('1. 取得する情報')),
     h('p', t('本アプリは、利用者が入力・追加した情報（旅の計画、記録、お金の記録、写真・動画など）を利用者の端末内にのみ保存します。運営者がこれらの情報を取得・閲覧することはなく、アカウント登録やアクセス解析も行いません。ただし、アプリ版では「2. 広告」のとおり、広告を配信するために端末の情報が広告配信事業者に送信されます。')),
     h('h4', t('2. 広告（アプリ版）')),
-    h('p', t('Android などのアプリ版では、ホーム画面に Google LLC の広告配信サービス「Google AdMob」の広告を表示します。広告の表示のため、AdMob の仕組みにより次の情報が端末から Google に送信されます。旅の計画・記録・写真など、利用者がアプリに入力・追加した情報は送信されません。')),
+    h('p', t('Android・iPhone のアプリ版では、ホーム画面に Google LLC の広告配信サービス「Google AdMob」の広告を表示します。広告の表示のため、AdMob の仕組みにより次の情報が端末から Google に送信されます。旅の計画・記録・写真など、利用者がアプリに入力・追加した情報は送信されません。')),
     h('ul.about-tips',
       h('li', rich(t('**送信先**：Google LLC'))),
-      h('li', rich(t('**送信される情報**：広告 ID、IP アドレス、端末・OS の種類、アプリの情報、広告の表示やタップの記録'))),
+      h('li', rich(t('**送信される情報**：広告 ID（Android の広告 ID、iPhone の広告識別子 IDFA。iPhone では下の「トラッキングの許可」で許可した場合のみ）、IP アドレス、端末・OS の種類、アプリの情報、広告の表示やタップの記録'))),
       h('li', rich(t('**利用目的**：広告の配信、利用者の興味に合わせた広告（パーソナライズ広告）の表示、広告の効果測定、不正の防止'))),
     ),
     h('p', t('Google による情報の取り扱いは、次のページをご覧ください。')),
@@ -114,7 +115,8 @@ export function policy() {
       h('li', h('a', { href: 'https://policies.google.com/privacy', target: '_blank', rel: 'noopener' }, t('Google プライバシーポリシー'))),
       h('li', h('a', { href: 'https://policies.google.com/technologies/partner-sites', target: '_blank', rel: 'noopener' }, t('Google のサービスを使用するサイトやアプリから収集した情報の Google による使用'))),
     ),
-    h('p', t('パーソナライズ広告は、端末の設定（Android の場合「設定」→「Google」→「広告」）で広告 ID を削除・リセットして止められます。欧州経済領域（EEA）・英国・スイスでは、広告を表示する前に同意の確認画面を表示します。選んだ内容は本アプリの設定の「広告のプライバシー設定」からいつでも変更できます。')),
+    h('p', t('iPhone 版では、はじめて広告を表示する前に「トラッキングの許可」（App Tracking Transparency）の確認画面を表示します。許可しない場合、広告識別子（IDFA）は送信されません（広告は表示されます）。選んだ内容は iPhone の「設定」→「プライバシーとセキュリティ」→「トラッキング」でいつでも変更できます。')),
+    h('p', t('パーソナライズ広告は、Android では端末の「設定」→「Google」→「広告」で広告 ID を削除・リセットして、iPhone ではトラッキングの許可をオフにして止められます。欧州経済領域（EEA）・英国・スイスでは、広告を表示する前に同意の確認画面を表示します。選んだ内容は本アプリの設定の「広告のプライバシー設定」からいつでも変更できます。')),
     h('p', t('ブラウザで使う Web 版には、現在広告を表示していません。Web 版に広告を表示する場合は、事前に本ポリシーを改定します。')),
     h('h4', t('3. 写真・動画に含まれる情報')),
     h('p', t('写真や動画には、撮影日時や撮影場所（位置情報）などの情報が含まれる場合があります。本アプリは撮影日時を整理のために読み取りますが、ファイルは元のまま端末内に保存されます。バックアップファイルや書き出した動画を他人に渡す際はご注意ください。')),
@@ -126,6 +128,7 @@ export function policy() {
     h('h4', t('6. お問い合わせ・改定')),
     h('p', t('お問い合わせ: {contact}。本ポリシーを改定する場合は、本アプリ内でお知らせします。', { contact: unset(CONTACT) })),
     h('p.muted', t('制定日: {date}', { date: policyDate() })),
+    h('p.muted', t('改定日: {date}', { date: policyDate(POLICY_REVISED) })),
   );
 }
 

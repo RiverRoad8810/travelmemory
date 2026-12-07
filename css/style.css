@@ -74,7 +74,9 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; }
-body { background: var(--bg); color: var(--text); font-family: var(--font); font-weight: 500; font-size: 15px; line-height: 1.7; -webkit-font-smoothing: antialiased; }
+body { background: var(--bg); color: var(--text); font-family: var(--font); font-weight: 500; font-size: 15px; line-height: 1.7; -webkit-font-smoothing: antialiased;
+  /* Android アプリ（端まで描画）ではステータスバーの高さぶん上部バーが下にずれるので、本文も同じだけ下げて重ならないようにする */
+  padding-top: env(safe-area-inset-top, 0px); }
 a { color: inherit; text-decoration: none; }
 h1, h2, h3, h4 { margin: 0; line-height: 1.4; font-family: var(--serif); font-weight: 500; letter-spacing: .02em; text-wrap: balance; }
 strong, b { font-weight: 700; }
