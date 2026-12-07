@@ -121,3 +121,12 @@
   .bk-ed-ops .btn, .bk-ed-photo-ops .btn { flex: 1 1 auto; }
   .bk-pick { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* ---- アルバムに載せる写真を自分で選ぶ ---- */
+.bk-pick-info { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 0; margin-bottom: 12px; font-size: 14px; }
+.bk-pick-info:empty { display: none; }
+.bk-pick-lead { margin: 0 0 12px; font-size: 13px; }
+.bk-pick-tools { position: sticky; top: -1px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; margin-bottom: 4px; background: var(--surface); }
+.bk-pick-count { margin-left: auto; font-size: 13px; color: var(--accent); }
+.bk-pick-day + .bk-pick-day { margin-top: 16px; }
+.bk-pick-head { margin: 8px 0; font-size: 14px; font-family: var(--serif); }

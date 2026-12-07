@@ -204,4 +204,15 @@ export default {
   // ---- PDF（book/pdf.js）
   'JPEG ではありません': 'Not a JPEG image',
   'JPEG の大きさを読み取れませんでした': 'Couldn\'t read the JPEG size',
+  '選んだ{n}枚で、{pages}ページのアルバムを作ります。あとから写真やレイアウトを変えられます。': 'Makes a {pages}-page album from the {n} photos you chose. You can change photos and layouts later.',
+  '選んだ写真が多いため、{n}枚は載りません。': 'You chose too many photos, so {n} will not fit.',
+  '{n}枚を選択中': '{n} selected',
+  '選び直す': 'Choose again',
+  '自分で選ぶ': 'Choose myself',
+  'すべて選ぶ': 'Select all',
+  'すべて外す': 'Clear all',
+  'お気に入りだけ': 'Favorites only',
+  'アルバムに載せる写真を選ぶ': 'Choose photos for the album',
+  '選んだ写真はすべてアルバムに載ります。': 'Every photo you choose goes into the album.',
+  '決定': 'Done',
 };

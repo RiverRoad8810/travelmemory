@@ -8,7 +8,7 @@ import { db, uid, mediaURL } from '../db.js';
 import { h, icon, modal, toast, confirmDialog, empty, field, fmtDate } from '../ui.js';
 import { t, lang } from '../i18n.js';
 import { shareFile, saveOrShare } from '../native.js';
-import { planBook, pageTypesFor, relayout, newPhotoPage, syncContents, checkPhotoDates, PAGE_LABELS, PAGE_CHOICES, isPhotoPage } from './book/plan.js';
+import { planBook, planPicked, pageTypesFor, relayout, newPhotoPage, syncContents, checkPhotoDates, PAGE_LABELS, PAGE_CHOICES, isPhotoPage } from './book/plan.js';
 import { makePdf } from './book/pdf.js';
 import * as Render from './book/render.js';
 import { THEMES } from './book/themes.js';
@@ -144,11 +144,78 @@ export default {
       let wish = null;
       const lead = h('p.bk-lead.muted');
       const sizeNote = h('p.bk-size-note', { 'aria-live': 'polite' }); // 選んだ数にならないときだけ、ボタンのすぐ下に出す
+      // 写真: おまかせ（全部から自動で選ぶ）か、自分で選ぶ（選んだ写真を全部載せる・ページ数は枚数から）
+      let picked = null; // 自分で選んだ写真の id（Set）。null = おまかせ
+      let pickedPlan = null;
+      const pickPlan = () => (pickedPlan ||= planPicked({ trip, media, plans, entries, expenses, picked: [...picked] }));
       const showLead = () => {
-        const n = wish ? plan(wish).length : nPages;
-        lead.textContent = t('写真{n}枚から、{pages}ページのアルバムを自動で作ります。あとから写真やレイアウトを変えられます。', { n: images.length, pages: n });
-        sizeNote.textContent = wish && n < wish ? t('写真が少ないため、{n}ページになります。', { n }) : '';
+        if (picked) {
+          const r = pickPlan();
+          lead.textContent = t('選んだ{n}枚で、{pages}ページのアルバムを作ります。あとから写真やレイアウトを変えられます。', { n: picked.size, pages: r.pages.length });
+          sizeNote.textContent = r.missing ? t('選んだ写真が多いため、{n}枚は載りません。', { n: r.missing }) : '';
+          pickInfo.replaceChildren(h('span', t('{n}枚を選択中', { n: picked.size })), h('button.btn.small', { type: 'button', onclick: openPicker }, icon('edit', 14), t('選び直す')));
+        } else {
+          const n = wish ? plan(wish).length : nPages;
+          lead.textContent = t('写真{n}枚から、{pages}ページのアルバムを自動で作ります。あとから写真やレイアウトを変えられます。', { n: images.length, pages: n });
+          sizeNote.textContent = wish && n < wish ? t('写真が少ないため、{n}ページになります。', { n }) : '';
+          pickInfo.replaceChildren();
+        }
+        sizeHead.hidden = sizeChips.hidden = !!picked;
+        go.disabled = !!picked && !picked.size;
       };
+      const pickInfo = h('div.bk-pick-info', { 'aria-live': 'polite' });
+      const sourceChips = h('div.bk-chips.bk-source', { role: 'radiogroup', 'aria-label': t('写真') },
+        [['auto', t('おまかせ')], ['pick', t('自分で選ぶ')]].map(([k, label]) => h('button.bk-chip', {
+          type: 'button', role: 'radio', 'aria-checked': String(k === 'auto'), dataset: { k },
+          onclick: () => (k === 'auto' ? setPicked(null) : openPicker()),
+        }, label)));
+      function setPicked(set) {
+        picked = set; pickedPlan = null;
+        for (const c of sourceChips.children) c.setAttribute('aria-checked', String(c.dataset.k === (set ? 'pick' : 'auto')));
+        showLead();
+      }
+      /** 写真を選ぶ画面（日ごと）。最初はいまの選択、無ければお気に入りだけ */
+      function openPicker() {
+        const sel = new Set(picked || images.filter((m) => m.favorite).map((m) => m.id));
+        const count = h('span.bk-pick-count');
+        const items = new Map();
+        const paint = () => {
+          for (const [id, b] of items) {
+            const on = sel.has(id);
+            b.setAttribute('aria-pressed', String(on));
+            b.querySelector('.bk-pick-on')?.remove();
+            if (on) b.append(h('span.bk-pick-on', icon('check', 14)));
+          }
+          count.textContent = t('{n}枚を選択中', { n: sel.size });
+        };
+        const byDay = new Map();
+        const ymd = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : ''; };
+        for (const m of images) { const d = ymd(m.takenAt); if (!byDay.has(d)) byDay.set(d, []); byDay.get(d).push(m); }
+        const sections = [...byDay].map(([d, list]) => h('section.bk-pick-day',
+          h('h4.bk-pick-head', d ? fmtDate(d, 'md') : t('日付なし')),
+          h('div.bk-pick', list.map((m) => {
+            const b = h('button.bk-pick-item', { type: 'button', 'aria-label': m.caption || t('写真'), onclick: () => { sel.has(m.id) ? sel.delete(m.id) : sel.add(m.id); paint(); } },
+              h('img', { src: mediaURL(m, 'thumb'), alt: '', loading: 'lazy' }));
+            items.set(m.id, b);
+            return b;
+          }))));
+        const bulk = (fn) => () => { sel.clear(); for (const m of images) if (fn(m)) sel.add(m.id); paint(); };
+        const tools = h('div.bk-pick-tools',
+          h('button.btn.small', { type: 'button', onclick: bulk(() => true) }, t('すべて選ぶ')),
+          h('button.btn.small', { type: 'button', onclick: bulk(() => false) }, t('すべて外す')),
+          h('button.btn.small', { type: 'button', onclick: bulk((m) => m.favorite) }, icon('heart', 14), t('お気に入りだけ')),
+          count);
+        paint();
+        openModal({
+          title: t('アルバムに載せる写真を選ぶ'), wide: true,
+          content: h('div.bk-picker', h('p.muted.bk-pick-lead', t('選んだ写真はすべてアルバムに載ります。')), tools, ...sections),
+          actions: [
+            { label: t('キャンセル') },
+            { label: t('決定'), primary: true, onClick: () => { if (!sel.size) { toast(t('写真を1枚以上選んでください')); return false; } setPicked(new Set(sel)); } },
+          ],
+        });
+      }
+      const sizeHead = h('h3.bk-sub', t('ページ数'));
       const sizeChips = h('div.bk-chips.bk-size', { role: 'radiogroup', 'aria-label': t('ページ数') },
         [null, ...PAGE_CHOICES].map((v) => h('button.bk-chip', {
           type: 'button', role: 'radio', 'aria-checked': String(v === wish),
@@ -158,15 +225,18 @@ export default {
             showLead();
           },
         }, v ? t('{n}ページ', { n: v }) : t('おまかせ'))));
-      showLead();
       const go = h('button.btn.primary.bk-make', { type: 'button', onclick: make }, icon('sparkle'), t('アルバムをつくる'));
+      showLead();
       root.replaceChildren(
         head,
         dateNotice({ onFixed: () => { if (!disposed) createScreen(); } }),
         lead,
         h('h3.bk-sub', t('デザインを選ぶ')),
         h('div.bk-theme-cards', { role: 'group', 'aria-label': t('デザイン') }, cards.map((c) => c.card)),
-        h('h3.bk-sub', t('ページ数')),
+        h('h3.bk-sub', t('写真')),
+        sourceChips,
+        pickInfo,
+        sizeHead,
         sizeChips,
         sizeNote,
         h('div.bk-make-row', go),
@@ -175,7 +245,7 @@ export default {
         go.disabled = true;
         try {
           const now = new Date().toISOString();
-          const book = { id: uid(), tripId, title: trip.title || t('旅アルバム'), theme, pages: plan(wish), createdAt: now, updatedAt: now };
+          const book = { id: uid(), tripId, title: trip.title || t('旅アルバム'), theme, pages: picked ? pickPlan().pages : plan(wish), createdAt: now, updatedAt: now };
           await db.put('books', book);
           location.replace(`${base}/book/${book.id}`);
         } catch (e) {
