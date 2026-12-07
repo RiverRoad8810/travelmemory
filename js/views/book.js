@@ -19,11 +19,11 @@ const THUMB_SCALE = 0.35;
 const CARD_SCALE = 0.3;
 const SAVE_DELAY = 600;
 /** そのページに載せられる写真の数 */
-const MAX_PHOTOS = { cover: 1, day: 1, journal: 1, summary: 2, back: 1, photo1: 1, photo2: 2, photo3: 3, photo4: 4 };
+const MAX_PHOTOS = { cover: 1, day: 1, journal: 1, route: 3, summary: 2, back: 1, photo1: 1, photo2: 2, photo3: 3, photo4: 4, photo5: 5, photo6: 6, photo9: 9 };
 /** 編集できる文字 */
 const TEXT_FIELDS = {
   cover: ['title', 'subtitle'], contents: ['title'], day: ['title', 'subtitle'], journal: ['text'],
-  route: ['title'], summary: ['title'],
+  route: ['title'], summary: ['title'], back: ['text'], // 裏表紙のひと言は初期値なし（空なら何も描かない）
 };
 const TEXT_LABEL = { title: t('見出し'), subtitle: t('サブタイトル'), text: t('本文') };
 const TEXT_LABEL_BY_TYPE = { cover: { subtitle: t('地名') }, day: { title: t('見出し（地名など）') } };
@@ -460,6 +460,8 @@ export default {
           // クラシックは写真ページにも章の地名を出すので、次の扉までのページも描き直す
           for (let j = i + 1; j < book.pages.length && !['day', 'summary', 'back'].includes(book.pages[j].type); j++) invalidate(j);
         }
+        // 目次の写真の小窓は章の最初の写真ページからも取るので、写真のページを変えたら目次も描き直す
+        else if (book.pages[i]?.type !== 'contents') invalidate(book.pages.findIndex((p) => p.type === 'contents'));
         invalidate(i); scheduleSave(); pump();
       }
 

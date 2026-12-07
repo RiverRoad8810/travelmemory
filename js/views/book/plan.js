@@ -34,7 +34,7 @@ export function moodKey(m) {
 /** ページ種類の日本語名（エディタ用） */
 export const PAGE_LABELS = {
   cover: t('表紙'), contents: t('目次'), day: t('日のはじまり'), photo1: t('写真1枚'), photo2: t('写真2枚'), photo3: t('写真3枚'),
-  photo4: t('写真4枚'), journal: t('日記'), route: t('ルート'), summary: t('まとめ'), back: t('裏表紙'),
+  photo4: t('写真4枚'), photo5: t('写真5枚'), photo6: t('写真6枚'), photo9: t('写真9枚'), journal: t('日記'), route: t('ルート'), summary: t('まとめ'), back: t('裏表紙'),
 };
 /** 写真ページのレイアウト（枚数ごと） */
 export const LAYOUTS = [
@@ -45,8 +45,14 @@ export const LAYOUTS = [
   { type: 'photo3', variant: 'bigTop', count: 3, label: t('3枚・上を大きく') },
   { type: 'photo3', variant: 'tallLeft', count: 3, label: t('3枚・左を縦長') },
   { type: 'photo4', variant: 'grid', count: 4, label: t('4枚・グリッド') },
+  { type: 'photo5', variant: 'mosaic', count: 5, label: t('5枚・モザイク') },
+  { type: 'photo6', variant: 'mosaic', count: 6, label: t('6枚・モザイク') },
+  { type: 'photo9', variant: 'contact', count: 9, label: t('9枚・コンタクトシート') },
 ];
-const PHOTO_TYPES = new Set(['photo1', 'photo2', 'photo3', 'photo4']);
+const PHOTO_TYPES = new Set(['photo1', 'photo2', 'photo3', 'photo4', 'photo5', 'photo6', 'photo9']);
+/** 写真の多いページ（モザイク・コンタクトシート）: 1 日の写真が枠に 4 枚ずつでは入りきらないときだけ使う */
+const DENSE_MIN = 5;
+const isDense = (p) => isPhotoPage(p) && (p.mediaIds?.length || 0) >= DENSE_MIN;
 export const isPhotoPage = (p) => PHOTO_TYPES.has(p?.type);
 export const photoCountOf = (type) => (PHOTO_TYPES.has(type) ? Number(type.slice(5)) : 0);
 
@@ -199,14 +205,17 @@ function allocate(weights, total, min, maxes) {
  * 写真を写真ページに割り付ける（撮影順のまま）。直前までのページ history を見てルールを守る。
  * rest: 休みページを差し込む関数（() => page | null）。
  * fill: 枠をできるだけ埋める（ページ数を指定したとき）。写真が少なめなら 1 枚ずつのページを増やす
+ * dense: 写真の多いページの枚数（例 [9, 6]）。枠の中ほどに等間隔で置く
  * 戻り値: { pages, leftover }（leftover = 入りきらなかった枚数）
  */
-function layoutPhotos(photos, slots, history, takeRest, mk, offset = 0, fill = false) {
+function layoutPhotos(photos, slots, history, takeRest, mk, offset = 0, fill = false, dense = []) {
+  const denseAt = new Map(dense.map((size, k) => [Math.max(1, Math.floor(((k + 1) * slots) / (dense.length + 1))), size]));
   const lists = new Map(); // page → 載せた写真（くっつけ直し用）
   const pages = [];
   let i = 0;
   const all = () => history.concat(pages);
-  const recentPhotos = (k) => all().slice(-k).reduce((s, p) => s + (p.mediaIds?.length || 0), 0);
+  // 直近の写真の枚数（写真の多いページは数えない。その次は必ず休みページか 1 枚のページになる）
+  const recentPhotos = (k) => all().slice(-k).reduce((s, p) => s + (isDense(p) ? 0 : p.mediaIds?.length || 0), 0);
   const lastFull = () => { const a = all(); for (let j = a.length - 1; j >= 0; j--) if (isFullBleed(a[j])) return a.length - j; return Infinity; };
   let used = 0;
   while (i < photos.length && used < slots) {
@@ -217,6 +226,16 @@ function layoutPhotos(photos, slots, history, takeRest, mk, offset = 0, fill = f
       if (r) { pages.push(r); continue; }
     }
     const remain = photos.length - i, slotsLeft = slots - used;
+    // 写真の多いページ（直前が多いページでないとき）
+    const big = denseAt.get(used);
+    if (big && remain >= DENSE_MIN && !(prev && (prev.mediaIds?.length || 0) >= 3 && isPhotoPage(prev))) {
+      const k = Math.min(big, remain) >= 9 ? 9 : Math.min(6, remain);
+      const list = photos.slice(i, i + k);
+      const pg = pickLayout(list, false, mk);
+      pages.push(pg); lists.set(pg, list);
+      i += k; used++;
+      continue;
+    }
     let n = Math.ceil(remain / slotsLeft);
     // 変化をつける: 平均 2.5 枚前後なら 1・2・3 を混ぜる
     if (remain / slotsLeft <= 2.6 && slotsLeft > 1 && !(fill && remain / slotsLeft < 1.9)) n = [2, 1, 3, 2, 1][(used + offset) % 5];
@@ -272,7 +291,9 @@ function pickLayout(list, fullOk, mk) {
     const tall = list.reduce((b, m) => (ratio(m) < ratio(b) ? m : b), list[0]);
     return photoPage('photo3', 'tallLeft', [tall, ...list.filter((m) => m !== tall)], {}, mk);
   }
-  return photoPage('photo4', 'grid', list, {}, mk);
+  if (n === 4) return photoPage('photo4', 'grid', list, {}, mk);
+  if (n >= 9) return photoPage('photo9', 'contact', list.slice(0, 9), {}, mk);
+  return photoPage(n === 5 ? 'photo5' : 'photo6', 'mosaic', list.slice(0, 6), {}, mk);
 }
 
 // ---------------- 本体 ----------------
@@ -423,20 +444,53 @@ export function planBook({ trip = {}, media = [], plans = [], entries = [], expe
     rests.sort((a, b) => (a.type === 'route' ? -1 : 1) - (b.type === 'route' ? -1 : 1));
 
     // 載せる枚数を決めて割り付け（入りきらなければ枚数を減らしてやり直す）
-    let target = Math.min(rest.length, Math.round(slots * 2.4)); // 平均 2〜3 枚。詰め込みすぎない
-    let result = { pages: [], leftover: 0 };
-    for (let guard = 0; guard < 40; guard++) {
-      const chosen = sampleEven(rest, target);
+    // 4 枚ずつでも入りきらない日は、写真の多いページ（コンタクトシートは章に 1 回・モザイク）で載せる枚数を増やす
+    const over = rest.length - slots * 4;
+    const dense = over <= 0 || slots < 3 ? [] : over >= 9 && slots >= 5 ? [9, 6] : over >= 6 ? [9] : [6];
+    let target = Math.min(rest.length, Math.round((slots - dense.length) * 2.4) + dense.reduce((a, b) => a + b, 0)); // 平均 2〜3 枚。詰め込みすぎない
+    const tryLayout = (n, dn) => {
       const restCopy = rests.slice();
       const take = () => restCopy.shift() || null;
-      result = layoutPhotos(chosen, slots, pages, take, mk, di, !!wanted);
-      if (!result.leftover || target <= 0) { rests.length = 0; rests.push(...restCopy); break; }
+      return { ...layoutPhotos(sampleEven(rest, n), slots, pages, take, mk, di, !!wanted, dn), restCopy, n };
+    };
+    const filled = (r) => r.pages.filter(isPhotoPage).length;
+    let result = { pages: [], leftover: 0, restCopy: rests.slice() };
+    let failed = Infinity; // 入りきらなかった枚数のうち最小
+    for (let guard = 0; guard < 40; guard++) {
+      result = tryLayout(target, dense);
+      if (!result.leftover || target <= 0) break;
+      failed = target;
       target -= result.leftover;
     }
+    // 写真の多いページがあると 1 回で減らしすぎて枠が余ることがある。枠が余るなら、枠を埋められるうちで
+    // いちばん多い枚数を探す（写真の多いページを減らした組み方も試す）
+    if (filled(result) < slots && rest.length > result.n) {
+      search: for (let dn = dense; ; dn = dn.slice(0, -1)) {
+        const top = dn === dense ? failed - 1 : slots * 4 + dn.reduce((a, b) => a + b, 0);
+        for (let n = Math.min(top, rest.length); n >= 1; n--) {
+          const r = tryLayout(n, dn);
+          if (r.leftover || filled(r) <= filled(result)) continue;
+          result = r;
+          if (filled(r) >= slots) break search;
+        }
+        if (!dn.length) break;
+      }
+    }
+    rests.length = 0; rests.push(...result.restCopy);
     for (const p of result.pages) { p.day = g.date || undefined; p.dayIndex = g.index || undefined; }
+    const from = pages.length;
     pages.push(...result.pages);
     // 残った休みページ（同じ種類が続かないように）
     for (const r of rests) pages.push(r);
+    // ルートの写真の小窓: この日の写真から最大 3 枚（使っていない写真を優先・直前のページと重ねない・撮影順）
+    const usedIds = new Set(pages.slice(from - 1).flatMap((p) => (p.type === 'route' ? [] : p.mediaIds || [])));
+    for (let j = from; j < pages.length; j++) {
+      if (pages[j].type !== 'route') continue;
+      const prevIds = new Set(pages[j - 1]?.mediaIds || []);
+      const pick = [...x.dayPhotos.filter((m) => !usedIds.has(m.id)), ...x.dayPhotos.filter((m) => usedIds.has(m.id))]
+        .filter((m) => !prevIds.has(m.id)).slice(0, 3).sort((a, b) => tms(a) - tms(b));
+      pages[j].mediaIds = pick.map((m) => m.id); pages[j].captions = captionsOf(pick);
+    }
   });
 
   // まとめ
@@ -458,8 +512,11 @@ export function planBook({ trip = {}, media = [], plans = [], entries = [], expe
       topMoodLabel: MOODS[topMood] || '',
     },
   });
+  // 裏表紙: 旅の最後の写真（まとめのページと同じ写真は避ける）。締めのことばは入れない
+  const summaryIds = new Set(summaryPhotos.map((m) => m.id));
+  const lastPhoto = images.slice().reverse().find((m) => !summaryIds.has(m.id)) || images.at(-1) || null;
   pages.push({
-    id: mk(), type: 'back', mediaIds: [], focus: {}, captions: {},
+    id: mk(), type: 'back', mediaIds: lastPhoto ? [lastPhoto.id] : [], focus: {}, captions: lastPhoto ? captionsOf([lastPhoto]) : {},
     createdAt: new Date().toISOString(), meta: { dateRange: range },
   });
 
@@ -600,9 +657,11 @@ export function newPhotoPage(mediaList, near = {}, uid = dbUid) {
 }
 
 /** ルールの点検（テスト・確認用）。違反の説明の配列を返す */
-export function auditBook(pages) {
+export function auditBook(pages, { wanted = null } = {}) {
   const out = [];
   const n = (p) => p.mediaIds?.length || 0;
+  // 写真の密度に数えるのは写真ページ・扉・日記（ルート・まとめ・裏表紙の小さな写真は数えない）
+  const dn = (p) => (isPhotoPage(p) || p.type === 'day' || p.type === 'journal' ? n(p) : 0);
   if (pages.length > MAX_PAGES) out.push(`ページ数 ${pages.length} > ${MAX_PAGES}`); // i18n-ok（点検用・画面に出ない）
   if (pages[0]?.type !== 'cover') out.push('先頭が表紙でない'); // i18n-ok（点検用・画面に出ない）
   const chapters = pages.filter((p) => p.type === 'day').length;
@@ -613,7 +672,7 @@ export function auditBook(pages) {
   const perDay = {};
   pages.forEach((p, i) => {
     if (i && pages[i - 1].type === p.type) out.push(`${i + 1}: 同じ種類が連続 (${p.type})`); // i18n-ok（点検用・画面に出ない）
-    if (i >= 3) { const s = pages.slice(i - 3, i + 1).reduce((a, q) => a + n(q), 0); if (s > 10) out.push(`${i - 2}-${i + 1}: 4 ページで写真 ${s} 枚`); } // i18n-ok（点検用・画面に出ない）
+    if (i >= 3) { const w = pages.slice(i - 3, i + 1); const s = w.reduce((a, q) => a + dn(q), 0); if (s > 10 && !w.some(isDense)) out.push(`${i - 2}-${i + 1}: 4 ページで写真 ${s} 枚`); } // i18n-ok（点検用・画面に出ない）
     if (isFullBleed(p)) {
       if (i - lastFull < 4) out.push(`${i + 1}: 全面写真が近すぎる（${i - lastFull} ページ差${p.type === 'day' && lastFullType === 'day' ? '・扉どうし＝短い日' : ''}）`); // i18n-ok（点検用・画面に出ない）
       lastFull = i; lastFullType = p.type;
@@ -624,6 +683,6 @@ export function auditBook(pages) {
     const key = p.day || (p.type === 'day' ? p.title : null);
     if (key && !['cover', 'contents', 'summary', 'back'].includes(p.type)) perDay[key] = (perDay[key] || 0) + 1;
   });
-  for (const [k, c] of Object.entries(perDay)) if (c > MAX_DAY_PAGES) out.push(`${k}: 1 日 ${c} ページ`); // i18n-ok（点検用・画面に出ない）
+  if (!wanted) for (const [k, c] of Object.entries(perDay)) if (c > MAX_DAY_PAGES) out.push(`${k}: 1 日 ${c} ページ`); // i18n-ok（点検用・画面に出ない）
   return out;
 }
