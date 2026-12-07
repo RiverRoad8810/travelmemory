@@ -61,6 +61,7 @@ const MIN_PAGES = 12;
 const MAX_DAY_PAGES = 8;
 const MAX_PHOTO_PAGES_DAY = 6;
 const DUP_MS = 10_000;
+const BURST_MAX_SHARE = 0.3; // 連写としてまとめるのは全体の 3 割まで（それ以上は撮影日時が当てにならない）
 const OUTSIDE_DAYS = 7; // 旅程の前後この日数までは「出発前」「帰ったあと」に入れる。それより離れた写真は使わない
 /** 地名などを並べるときの区切り */
 const SEP = { ja: '・', 'zh-Hant': '、', 'zh-Hans': '、' }[lang] || ', '; // i18n-ok
@@ -111,6 +112,8 @@ export function dedupeBursts(list, gap = DUP_MS) {
     group.push(m);
   }
   flush();
+  // 3 割以上が「連写」になるのは、撮影日時が読めず取り込んだ時刻がそろっているとき。そのときはまとめない
+  if (list.length - out.length > list.length * BURST_MAX_SHARE) return list.slice();
   return out;
 }
 
