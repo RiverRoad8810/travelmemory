@@ -8,7 +8,7 @@ import { db, uid, mediaURL } from '../db.js';
 import { h, icon, modal, toast, confirmDialog, empty, field, fmtDate } from '../ui.js';
 import { t, lang } from '../i18n.js';
 import { shareFile, saveOrShare } from '../native.js';
-import { planBook, pageTypesFor, relayout, newPhotoPage, syncContents, checkPhotoDates, PAGE_LABELS, isPhotoPage } from './book/plan.js';
+import { planBook, pageTypesFor, relayout, newPhotoPage, syncContents, checkPhotoDates, PAGE_LABELS, PAGE_CHOICES, isPhotoPage } from './book/plan.js';
 import { makePdf } from './book/pdf.js';
 import * as Render from './book/render.js';
 import { THEMES } from './book/themes.js';
@@ -58,7 +58,7 @@ export default {
     const images = media.filter((m) => m.type === 'image').sort((a, b) => (a.takenAt || '').localeCompare(b.takenAt || ''));
     const mediaById = new Map(media.map((m) => [m.id, m]));
     books.sort((a, b) => (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || ''));
-    const plan = () => planBook({ trip, media, plans, entries, expenses });
+    const plan = (wish = null) => planBook({ trip, media, plans, entries, expenses, pages: wish }); // wish: ページ数の指定（null = おまかせ）
     // pages: 全ページ（クラシックの写真ページが、その章の地名を日の扉から引くのに使う）
     const renderCtx = (theme, i, count, scale, pages) => ({ theme, trip, mediaById, pageNumber: i + 1, pageCount: count, scale, pages });
 
@@ -140,20 +140,42 @@ export default {
         for (const c of cards) c.card.setAttribute('aria-pressed', String(c.t.id === id));
       }
       const nPages = pages.length;
+      // ページ数: おまかせ（写真の量に合わせる）か、12 / 16 / 24 / 32 ページ
+      let wish = null;
+      const lead = h('p.bk-lead.muted');
+      const sizeNote = h('p.bk-size-note', { 'aria-live': 'polite' }); // 選んだ数にならないときだけ、ボタンのすぐ下に出す
+      const showLead = () => {
+        const n = wish ? plan(wish).length : nPages;
+        lead.textContent = t('写真{n}枚から、{pages}ページのアルバムを自動で作ります。あとから写真やレイアウトを変えられます。', { n: images.length, pages: n });
+        sizeNote.textContent = wish && n < wish ? t('写真が少ないため、{n}ページになります。', { n }) : '';
+      };
+      const sizeChips = h('div.bk-chips.bk-size', { role: 'radiogroup', 'aria-label': t('ページ数') },
+        [null, ...PAGE_CHOICES].map((v) => h('button.bk-chip', {
+          type: 'button', role: 'radio', 'aria-checked': String(v === wish),
+          onclick: (e) => {
+            wish = v;
+            for (const c of sizeChips.children) c.setAttribute('aria-checked', String(c === e.currentTarget));
+            showLead();
+          },
+        }, v ? t('{n}ページ', { n: v }) : t('おまかせ'))));
+      showLead();
       const go = h('button.btn.primary.bk-make', { type: 'button', onclick: make }, icon('sparkle'), t('アルバムをつくる'));
       root.replaceChildren(
         head,
         dateNotice({ onFixed: () => { if (!disposed) createScreen(); } }),
-        h('p.bk-lead.muted', t('写真{n}枚から、{pages}ページのアルバムを自動で作ります。あとから写真やレイアウトを変えられます。', { n: images.length, pages: nPages })),
+        lead,
         h('h3.bk-sub', t('デザインを選ぶ')),
         h('div.bk-theme-cards', { role: 'group', 'aria-label': t('デザイン') }, cards.map((c) => c.card)),
+        h('h3.bk-sub', t('ページ数')),
+        sizeChips,
+        sizeNote,
         h('div.bk-make-row', go),
       );
       async function make() {
         go.disabled = true;
         try {
           const now = new Date().toISOString();
-          const book = { id: uid(), tripId, title: trip.title || t('旅アルバム'), theme, pages: plan(), createdAt: now, updatedAt: now };
+          const book = { id: uid(), tripId, title: trip.title || t('旅アルバム'), theme, pages: plan(wish), createdAt: now, updatedAt: now };
           await db.put('books', book);
           location.replace(`${base}/book/${book.id}`);
         } catch (e) {

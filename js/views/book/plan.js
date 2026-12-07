@@ -198,9 +198,10 @@ function allocate(weights, total, min, maxes) {
 /**
  * 写真を写真ページに割り付ける（撮影順のまま）。直前までのページ history を見てルールを守る。
  * rest: 休みページを差し込む関数（() => page | null）。
+ * fill: 枠をできるだけ埋める（ページ数を指定したとき）。写真が少なめなら 1 枚ずつのページを増やす
  * 戻り値: { pages, leftover }（leftover = 入りきらなかった枚数）
  */
-function layoutPhotos(photos, slots, history, takeRest, mk, offset = 0) {
+function layoutPhotos(photos, slots, history, takeRest, mk, offset = 0, fill = false) {
   const lists = new Map(); // page → 載せた写真（くっつけ直し用）
   const pages = [];
   let i = 0;
@@ -218,7 +219,7 @@ function layoutPhotos(photos, slots, history, takeRest, mk, offset = 0) {
     const remain = photos.length - i, slotsLeft = slots - used;
     let n = Math.ceil(remain / slotsLeft);
     // 変化をつける: 平均 2.5 枚前後なら 1・2・3 を混ぜる
-    if (remain / slotsLeft <= 2.6 && slotsLeft > 1) n = [2, 1, 3, 2, 1][(used + offset) % 5];
+    if (remain / slotsLeft <= 2.6 && slotsLeft > 1 && !(fill && remain / slotsLeft < 1.9)) n = [2, 1, 3, 2, 1][(used + offset) % 5];
     n = Math.max(1, Math.min(4, n, remain));
     if (prev && (prev.mediaIds?.length || 0) >= 3 && isPhotoPage(prev)) n = 1; // 休みページが無いときは 1 枚
     n = Math.min(n, Math.max(1, 10 - recentPhotos(3)));
@@ -276,11 +277,13 @@ function pickLayout(list, fullOk, mk) {
 
 // ---------------- 本体 ----------------
 /**
- * @param {{ trip, media, plans, entries, expenses, uid? }} input
+ * @param {{ trip, media, plans, entries, expenses, uid?, pages? }} input  pages: ページ数の指定（無ければおまかせ = 写真の量に合わせて 12〜32）。
+ *   指定したときはその数を超えず、写真が足りればその数に近づける（写真が少なければ少なくなる）
  * @returns {object[]} pages
  */
-export function planBook({ trip = {}, media = [], plans = [], entries = [], expenses = [], uid = dbUid } = {}) {
+export function planBook({ trip = {}, media = [], plans = [], entries = [], expenses = [], uid = dbUid, pages: wanted = null } = {}) {
   const mk = uid;
+  const maxPages = wanted ? Math.max(PAGE_CHOICES[0], Math.min(MAX_PAGES, wanted)) : MAX_PAGES;
   const images = media.filter((m) => m && m.type === 'image' && (m.blob || m.thumb)).sort((a, b) => tms(a) - tms(b));
   const photos = dedupeBursts(images);
   const t0 = photos.length ? tms(photos[0]) : 0, t1 = photos.length ? tms(photos.at(-1)) : 0;
@@ -316,7 +319,7 @@ export function planBook({ trip = {}, media = [], plans = [], entries = [], expe
     to.photos = key === 'before' ? [...g.photos, ...to.photos] : [...to.photos, ...g.photos];
   }
   // 日数が多い旅は、続く数日を 1 つの章にまとめる（1 章 3 ページ以上を確保）
-  const MAX_CHAPTERS = Math.floor((MAX_PAGES - 4) / 3);
+  const MAX_CHAPTERS = Math.floor((maxPages - 4) / 3);
   if (usedGroups.length > MAX_CHAPTERS) {
     const k = Math.ceil(usedGroups.length / MAX_CHAPTERS);
     const merged = [];
@@ -333,7 +336,11 @@ export function planBook({ trip = {}, media = [], plans = [], entries = [], expe
   }
 
   // ページ数の配分
-  const fixed = 4; // 表紙・目次・まとめ・裏表紙
+  const withContents = usedGroups.length > 1; // 章が 1 つ（1 日だけの旅など）なら目次は要らない
+  const fixed = withContents ? 4 : 3; // 表紙・目次・まとめ・裏表紙
+  // ページ数を指定したときは 1 日あたりの上限を外し、写真 1 枚ずつのページまで広げられるようにする
+  const dayCap = wanted ? maxPages - fixed : MAX_DAY_PAGES;
+  const photoCap = wanted ? dayCap : MAX_PHOTO_PAGES_DAY;
   const info = usedGroups.map((g) => {
     const dayPhotos = g.photos.filter((m) => reuseCover || m !== cover || g.photos.length === 1);
     const ps = plansOf(g), es = entriesOf(g);
@@ -341,12 +348,21 @@ export function planBook({ trip = {}, media = [], plans = [], entries = [], expe
     const route = ps.length >= 2;
     const k = Math.max(0, dayPhotos.length - 1);
     const want = k <= 3 ? k : Math.min(MAX_PHOTO_PAGES_DAY, Math.max(3, Math.ceil(k / 2.5)));
-    const desired = Math.min(MAX_DAY_PAGES, 1 + want + (route ? 1 : 0) + (bestEntry ? 1 : 0));
-    return { g, dayPhotos, ps, es, bestEntry, route, desired };
+    const extra = (route ? 1 : 0) + (bestEntry ? 1 : 0);
+    const desired = Math.min(MAX_DAY_PAGES, 1 + want + extra);
+    const most = Math.min(dayCap, 1 + Math.min(photoCap, k) + extra); // 写真 1 枚ずつにしたときのページ数
+    return { g, dayPhotos, ps, es, bestEntry, route, desired, most };
   });
-  const room = MAX_PAGES - fixed;
+  const room = maxPages - fixed;
   let budgets = info.map((x) => x.desired);
-  if (budgets.reduce((s, b) => s + b, 0) > room) {
+  if (wanted) {
+    // 指定のページ数になるよう、写真の多い日から広げる（写真が足りなければ指定より少なくなる）
+    while (info.length > room) {
+      const j = info.reduce((b, x, idx) => (x.dayPhotos.length < info[b].dayPhotos.length ? idx : b), 0);
+      info.splice(j, 1);
+    }
+    budgets = allocate(info.map((x) => x.dayPhotos.length + 1), room, 1, info.map((x) => x.most));
+  } else if (budgets.reduce((s, b) => s + b, 0) > room) {
     // 日数が多すぎるときは写真の少ない日を外す
     while (info.length > room) {
       const j = info.reduce((b, x, idx) => (x.dayPhotos.length < info[b].dayPhotos.length ? idx : b), 0);
@@ -362,8 +378,8 @@ export function planBook({ trip = {}, media = [], plans = [], entries = [], expe
     meta: { place: trip.destination || '', dateRange: range },
   };
   pages.push(coverPage);
-  const contents = { id: mk(), type: 'contents', mediaIds: [], focus: {}, captions: {}, items: [] }; // title が空なら描画側の標準（旅のタイトル）
-  pages.push(contents);
+  // 目次（title が空なら描画側の標準 = 旅のタイトル）
+  if (withContents) pages.push({ id: mk(), type: 'contents', mediaIds: [], focus: {}, captions: {}, items: [] });
 
   info.forEach((x, di) => {
     const { g, ps, es, bestEntry } = x;
@@ -402,7 +418,7 @@ export function planBook({ trip = {}, media = [], plans = [], entries = [], expe
       if (bestEntry && !rests.some((r) => r.type === 'journal') && budget >= 1) { rests.push(journalPage(bestEntry, g, images, mk)); budget--; }
       if (x.route && !rests.some((r) => r.type === 'route') && budget >= 1) { rests.push(routePage(ps, g, mk)); budget--; }
     }
-    const slots = Math.min(MAX_PHOTO_PAGES_DAY, Math.max(0, budget));
+    const slots = Math.min(photoCap, Math.max(0, budget));
     // ルートは日の最初の写真ページのあとに置きたいので、日記より先に出す
     rests.sort((a, b) => (a.type === 'route' ? -1 : 1) - (b.type === 'route' ? -1 : 1));
 
@@ -413,7 +429,7 @@ export function planBook({ trip = {}, media = [], plans = [], entries = [], expe
       const chosen = sampleEven(rest, target);
       const restCopy = rests.slice();
       const take = () => restCopy.shift() || null;
-      result = layoutPhotos(chosen, slots, pages, take, mk, di);
+      result = layoutPhotos(chosen, slots, pages, take, mk, di, !!wanted);
       if (!result.leftover || target <= 0) { rests.length = 0; rests.push(...restCopy); break; }
       target -= result.leftover;
     }
@@ -481,6 +497,8 @@ export function checkPhotoDates({ trip = {}, media = [] } = {}) {
 
 /** ページ数の目安（写真が少ない旅は下回ることがある） */
 export const PAGE_RANGE = { min: MIN_PAGES, max: MAX_PAGES };
+/** 作成画面で選べるページ数（null = おまかせ） */
+export const PAGE_CHOICES = [12, 16, 24, 32];
 
 /** いちばん良い日記: 文章の長さ + 気分 + 写真付き */
 function pickEntry(es) {
@@ -587,7 +605,9 @@ export function auditBook(pages) {
   const n = (p) => p.mediaIds?.length || 0;
   if (pages.length > MAX_PAGES) out.push(`ページ数 ${pages.length} > ${MAX_PAGES}`); // i18n-ok（点検用・画面に出ない）
   if (pages[0]?.type !== 'cover') out.push('先頭が表紙でない'); // i18n-ok（点検用・画面に出ない）
-  if (pages[1]?.type !== 'contents') out.push('2 ページ目が目次でない'); // i18n-ok（点検用・画面に出ない）
+  const chapters = pages.filter((p) => p.type === 'day').length;
+  if (chapters > 1 && pages[1]?.type !== 'contents') out.push('2 ページ目が目次でない'); // i18n-ok（点検用・画面に出ない）
+  if (chapters <= 1 && pages.some((p) => p.type === 'contents')) out.push('章が 1 つなのに目次がある'); // i18n-ok（点検用・画面に出ない）
   if (pages.at(-2)?.type !== 'summary' || pages.at(-1)?.type !== 'back') out.push('最後がまとめ → 裏表紙でない'); // i18n-ok（点検用・画面に出ない）
   let lastFull = -Infinity, lastFullType = '';
   const perDay = {};

@@ -33,6 +33,8 @@ export default {
   '{kind}「{title}」を再生': 'Play {kind} "{title}"',
   '{kind}「{title}」を開く': 'Open {kind} "{title}"',
   'おまかせ': 'Auto',
+  'ページ数': 'Pages',
+  '写真が少ないため、{n}ページになります。': 'Only {n} pages can be made with these photos.',
   '「{title}」のメニュー': 'Menu for "{title}"',
   'メニュー': 'Menu',
   '写真がまだありません': 'No photos yet',

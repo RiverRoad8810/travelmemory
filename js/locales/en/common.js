@@ -2,6 +2,7 @@
 const pl = (n, one, many) => (Number(n) === 1 ? one : many);
 export default {
   // ---- タブ・ビューのタイトル（動的キー: app.js の tr(n.title) / 各ビューの title） ----
+  'ホームへ': 'Home',
   '計画': 'Plan',
   'お金': 'Money',
   '記録': 'Journal',

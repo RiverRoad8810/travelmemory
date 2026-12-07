@@ -288,6 +288,8 @@ export default {
     // 画面の主役ボタン（予定がまだ無いときは空状態のボタンだけを出す）
     const addBtn = h('button.btn.primary', { onclick: () => editItem(null, defaultDate()) }, icon('plus'), t('予定を追加'));
     const shareBtn = h('button.btn.small.pl-share-btn', { onclick: () => shareShiori() }, icon('share', 14), t('しおりを画像で送る'));
+    // イラスト風の地図（ホームからは開かないので、ここが入口）
+    const mapBtn = h('a.btn.small.pl-map-btn', { href: `#/map/${tripId}` }, icon('map', 14), t('地図'));
 
     // 宿がまだ決まっていない旅には「宿泊先を探す」カードを出す（予定が変わるたびに出す・出さないを見直す）
     const staySlot = h('div.sy-slot');
@@ -297,7 +299,7 @@ export default {
       h('div.pl-main',
         h('div.section-head',
           h('div.pl-head-title', h('h2', t('日程表')), itinSummary),
-          h('div.toolbar.pl-head-tools', shareBtn, addBtn),
+          h('div.toolbar.pl-head-tools', shareBtn, mapBtn, addBtn),
         ),
         itinEl,
       ),

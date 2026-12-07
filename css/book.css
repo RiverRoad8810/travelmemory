@@ -9,6 +9,8 @@
 .bk-title { flex: 1; min-width: 0; font-size: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bk-more { flex-shrink: 0; color: var(--text); }
 .bk-lead { font-size: 14px; margin-bottom: 18px; }
+.bk-size { margin-bottom: 4px; }
+.bk-size-note { min-height: 20px; margin-bottom: 16px; font-size: 13px; color: var(--accent); }
 .bk-sub { font-size: 18px; margin-bottom: 12px; }
 
 /* ---- 写真の撮影日と旅の日付が違うときの注意 ---- */
