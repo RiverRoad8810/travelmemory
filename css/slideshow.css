@@ -127,7 +127,9 @@
 .ss-stage, .ss-hit { position: absolute; inset: 0; }
 .ss-hit { z-index: 2; touch-action: pan-y; }
 .ss-layer { position: absolute; inset: 0; overflow: hidden; background: var(--chrome-bg); will-change: transform, opacity; }
-.ss-backdrop { position: absolute; inset: -60px; background: center/cover no-repeat; filter: blur(40px) brightness(.38) saturate(1.1); transform: scale(1.1); }
+/* ぼかし背景: 8px の小さな画像を引き伸ばして柔らかく見せる（filter: blur は iPhone でメモリを大量に使い、落ちる原因になる） */
+.ss-backdrop { position: absolute; inset: 0; background: center/cover no-repeat; }
+.ss-backdrop::after, .ss-title-bg::after { content: ''; position: absolute; inset: 0; background: color-mix(in srgb, var(--chrome-bg) 64%, transparent); }
 .ss-frame { position: absolute; inset: 0; display: grid; place-items: center; will-change: transform; }
 .ss-media { width: 100%; height: 100%; object-fit: contain; display: block; }
 .ss-media.cover { object-fit: cover; }
@@ -138,7 +140,7 @@
 .ss-player:not(.idle) .ss-caption { transform: translateY(-64px); }
 .ss-caption-in { max-width: 980px; animation: ss-cap-in 1.6s cubic-bezier(.2,.7,.2,1) .45s both;
   text-shadow: 0 1px 14px color-mix(in srgb, var(--chrome-bg) 60%, transparent); }
-@keyframes ss-cap-in { from { opacity: 0; transform: translateY(14px); filter: blur(3px); } }
+@keyframes ss-cap-in { from { opacity: 0; transform: translateY(14px); } }
 /* 日付: 金の細い線 + 字間の広い小さな文字 */
 .ss-date { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; font-family: var(--font); font-weight: 500; font-size: clamp(11px, 1.2vw, 13px);
   letter-spacing: .24em; color: color-mix(in srgb, var(--ss-fg) 82%, transparent); font-variant-numeric: tabular-nums; }
@@ -149,7 +151,7 @@
 
 /* タイトルカード */
 .ss-titlecard { display: grid; place-items: center; text-align: center; }
-.ss-title-bg { position: absolute; inset: -4%; background: center/cover no-repeat; filter: brightness(.34) saturate(.9) blur(2px); }
+.ss-title-bg { position: absolute; inset: -4%; background: center/cover no-repeat; }
 .ss-titlecard .ss-frame { display: block; }
 .ss-title-inner { position: relative; padding: clamp(24px, 5vw, 48px) clamp(22px, 6vw, 64px); max-width: min(900px, calc(100vw - 40px)); display: flex; flex-direction: column; align-items: center; gap: 16px;
   text-shadow: 0 2px 20px color-mix(in srgb, var(--chrome-bg) 55%, transparent); }

@@ -6,6 +6,7 @@ import { h, icon, toast } from '../ui.js';
 import { APP_VERSION } from '../pwa.js';
 import { STAY_KEY, staySuggestOn } from './stay.js';
 import { adsActive, showAdPrivacyOptions } from '../ads.js';
+import { platform } from '../native.js';
 
 const THEME_KEY = 'tm-theme';
 /** 保存したテーマ（'' = 端末に合わせる / 'light' / 'dark'）を画面に当てる。起動時にも呼ぶ */
@@ -38,9 +39,9 @@ export async function renderSettings(app, { bar, backupTrips, restoreFromFile, c
       applyTheme(v);
     } }), h('span', label))));
 
-  // 宿泊先の提案（計画の画面の「宿泊先を探す」カード。楽天トラベルは広告リンク）
+  // 宿・体験の提案（計画の画面の「宿泊先を探す」「体験・チケットを探す」カード。楽天トラベルと KKday は広告リンク）
   const stayOn = staySuggestOn();
-  const staySeg = h('div.st-seg', { role: 'radiogroup', 'aria-label': t('宿泊先の提案') }, [['on', t('表示')], ['off', t('表示しない')]].map(([v, label]) =>
+  const staySeg = h('div.st-seg', { role: 'radiogroup', 'aria-label': t('宿・体験の提案') }, [['on', t('表示')], ['off', t('表示しない')]].map(([v, label]) =>
     h('label.st-seg-opt', h('input', { type: 'radio', name: 'st-stay', value: v, checked: (v === 'on') === stayOn, onchange: () => {
       try { if (v === 'off') localStorage.setItem(STAY_KEY, 'off'); else localStorage.removeItem(STAY_KEY); } catch { /* noop */ }
     } }), h('span', label))));
@@ -54,7 +55,7 @@ export async function renderSettings(app, { bar, backupTrips, restoreFromFile, c
     h('section.st-list',
       row('globe', t('言語') + (lang === 'en' ? '' : ' / Language'), LANGS.find((x) => x.code === lang).name, chooseLang),
       h('div.st-row.st-theme', h('span.st-ic', icon('moon', 20)), h('span.st-label', t('テーマ')), themeSeg),
-      h('div.st-row.st-theme', h('span.st-ic', icon('bed', 20)), h('span.st-label', t('宿泊先の提案')), staySeg),
+      h('div.st-row.st-theme', h('span.st-ic', icon('bed', 20)), h('span.st-label', t('宿・体験の提案')), staySeg),
     ),
     h('section.st-list',
       h('p.st-cap', t('データ')),
@@ -68,7 +69,8 @@ export async function renderSettings(app, { bar, backupTrips, restoreFromFile, c
       // アプリ版で広告を出しているときだけ（EEA などでは同意の変更画面、ほかの地域では端末の設定を案内）
       adsActive() ? row('shield', t('広告のプライバシー設定'), null, async () => {
         const r = await showAdPrivacyOptions();
-        if (r === 'not-required') toast(t('広告 ID は端末の設定（「設定」→「Google」→「広告」）で削除・リセットできます。'), 5000);
+        if (r !== 'shown' && platform() === 'ios') toast(t('広告のトラッキングは、iPhone の「設定」→「プライバシーとセキュリティ」→「トラッキング」でいつでも変更できます。'), 5000);
+        else if (r === 'not-required') toast(t('広告 ID は端末の設定（「設定」→「Google」→「広告」）で削除・リセットできます。'), 5000);
         else if (r === 'error') toast(t('広告の設定を開けませんでした。通信状態を確認してください'), 4000);
       }) : null,
     ),

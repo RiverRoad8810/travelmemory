@@ -19,6 +19,7 @@ import vlog from './views/vlog.js';
 import { renderAlbum, renderPlace } from './views/gallery.js';
 import { renderMap } from './views/map.js';
 import { renderSettings, applyTheme } from './views/settings.js';
+import { activityRow } from './views/stay.js';
 import { adsOnRoute } from './ads.js';
 import { homeShotCard } from './views/journal/home-shot.js';
 
@@ -176,7 +177,7 @@ async function renderHome() {
         h('a.home-tile.photo', albumPhoto ? { href: '#/album', style: { backgroundImage: `url(${mediaURL(albumPhoto, 'thumb')})` } } : { href: '#/album' },
           h('span.home-tile-ic', icon('album', 22)), h('strong', tr('写真アルバム')), h('small', tr('旅の思い出を、写真とともに。')))))
     : null;
-  app.append(pageBar({ home: true }), h('main.page.home', hero, card, shot, cta, welcome, safety, ongoing ? await todayCard(ongoing) : null, recent, explore));
+  app.append(pageBar({ home: true }), h('main.page.home', hero, card, focus ? activityRow(focus) : null, shot, cta, welcome, safety, ongoing ? await todayCard(ongoing) : null, recent, explore));
 }
 
 /** 次の旅（旅行中ならその旅）のカード: あと n 日・予定・写真・予算 */

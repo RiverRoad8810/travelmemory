@@ -34,6 +34,7 @@
   border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--muted); }
 .jn-inline:focus-within { border-color: var(--accent); }
 .jn-inline input { border: none; background: transparent; padding: 8px 10px 8px 0; min-width: 0; font-size: 14px; }
+@media (pointer: coarse) { .jn-inline input { font-size: 16px; } }
 .jn-inline input:focus { outline: none; }
 .jn-when { flex: 0 1 210px; padding-left: 0; }
 .jn-when input { padding-left: 10px; }

@@ -20,7 +20,7 @@ function rand(seed) { let s = seed; return () => (s = (s * 9301 + 49297) % 23328
 function drawScene(sc, i) {
   const W = 1600, H = 1066;
   const c = document.createElement('canvas'); c.width = W; c.height = H;
-  const g = c.getContext('2d'); const r = rand(i * 97 + 13);
+  const g = c.getContext('2d', { willReadFrequently: true }); const r = rand(i * 97 + 13); // 最後に getImageData で読むので CPU で描く
   const sky = g.createLinearGradient(0, 0, 0, H * 0.75);
   sky.addColorStop(0, sc.sky[1]); sky.addColorStop(1, sc.sky[0]);
   g.fillStyle = sky; g.fillRect(0, 0, W, H);
@@ -44,13 +44,20 @@ function drawScene(sc, i) {
     g.lineTo(W, H); g.closePath(); g.fill();
   });
   if (sc.leaves) { // 紅葉の葉（奥は小さくくっきり、手前は大きくぼかす = 写真のボケ）
+    // ctx.filter の blur は重く、描けない端末もあるので使わない
     for (let n = 0; n < 70; n++) {
       const near = r() < 0.25;
-      g.filter = near ? 'blur(10px)' : 'blur(1px)';
-      g.fillStyle = sc.leaves; g.globalAlpha = near ? 0.55 : 0.4 + r() * 0.4;
-      g.beginPath(); g.arc(r() * W, r() * H * (near ? 1 : 0.7), near ? 26 + r() * 30 : 3 + r() * 7, 0, Math.PI * 2); g.fill();
+      const alpha = near ? 0.55 : 0.4 + r() * 0.4;
+      const x = r() * W, y = r() * H * (near ? 1 : 0.7), rad = near ? 26 + r() * 30 : 3 + r() * 7;
+      g.globalAlpha = alpha;
+      if (near) { // 縁を少しずつ透明にした円で、ぼかしに見せる
+        const soft = g.createRadialGradient(x, y, rad - 16, x, y, rad + 16);
+        soft.addColorStop(0, sc.leaves); soft.addColorStop(0.5, `${sc.leaves}80`); soft.addColorStop(1, `${sc.leaves}00`);
+        g.fillStyle = soft;
+      } else g.fillStyle = sc.leaves;
+      g.beginPath(); g.arc(x, y, near ? rad + 16 : rad, 0, Math.PI * 2); g.fill();
     }
-    g.filter = 'none'; g.globalAlpha = 1;
+    g.globalAlpha = 1;
   }
   if (sc.bamboo) {
     for (let n = 0; n < 22; n++) {
@@ -104,6 +111,15 @@ function drawScene(sc, i) {
   return new Promise((res) => c.toBlob(res, 'image/jpeg', 0.86));
 }
 
+/** 1 枚描く。端末の描画が一時的に止まって失敗したときは少し待ってやり直し、だめなら null（その写真なしで続ける） */
+async function drawSafely(sc, i) {
+  for (let n = 0; n < 3; n++) {
+    if (n) await new Promise((res) => setTimeout(res, 700 * n));
+    try { const blob = await drawScene(sc, i); if (blob) return blob; } catch (e) { console.warn('サンプル写真を描けませんでした', i, e); }
+  }
+  return null;
+}
+
 /** サンプルの旅を作成し trip を返す。旅程は今日から 2 週間後の 2 泊 3 日 */
 export async function createSampleTrip() {
   const start = new Date(); start.setDate(start.getDate() + 14);
@@ -112,7 +128,7 @@ export async function createSampleTrip() {
   const at = (n, hh, mm = 0) => { const x = d(n); x.setHours(hh, mm, 0, 0); return x; };
 
   const trip = await db.put('trips', {
-    title: t('サンプル: 京都 紅葉旅'), destination: t('京都'), startDate: day(0), endDate: day(2),
+    title: t('サンプル: 京都 紅葉旅'), sampleTitle: t('サンプル: 京都 紅葉旅'), destination: t('京都'), startDate: day(0), endDate: day(2),
     budget: 80000, notes: t('これはサンプルデータです。自由に編集・削除できます。'), createdAt: new Date().toISOString(),
     members: [{ id: 'me', name: t('わたし'), color: 'coral' }, { id: 'friend', name: t('ともだち'), color: 'sky' }],
   });
@@ -151,18 +167,17 @@ export async function createSampleTrip() {
 
   // 写真（日ごとに撮影時刻を割り当て）
   const when = [at(0, 11, 20), at(1, 7, 50), at(1, 17, 30), at(2, 8, 40), at(1, 10, 50), at(0, 12, 45), at(1, 20, 10), at(0, 15, 30)];
-  const files = [];
+  const photos = []; // SCENES と同じ並び。描けなかった・容量不足で入らなかった写真は undefined
   for (let i = 0; i < SCENES.length; i++) {
-    const blob = await drawScene(SCENES[i], i);
-    files.push(new File([blob], `kyoto-${i + 1}.jpg`, { type: 'image/jpeg', lastModified: when[i].getTime() }));
+    const blob = await drawSafely(SCENES[i], i);
+    if (!blob) continue;
+    const [m] = await addMediaFiles(trip.id, [new File([blob], `kyoto-${i + 1}.jpg`, { type: 'image/jpeg', lastModified: when[i].getTime() })]);
+    if (!m) continue;
+    Object.assign(m, { takenAt: when[i].toISOString(), caption: SCENES[i].caption, favorite: [0, 2, 3].includes(i), tags: [SCENES[i].name] });
+    photos[i] = await db.put('media', m);
   }
-  const media = await addMediaFiles(trip.id, files);
-  for (let i = 0; i < media.length; i++) {
-    Object.assign(media[i], { takenAt: when[i].toISOString(), caption: SCENES[i].caption, favorite: [0, 2, 3].includes(i), tags: [SCENES[i].name] });
-    await db.put('media', media[i]);
-  }
-  trip.coverMediaId = media[0].id;
-  await db.put('trips', trip);
+  const cover = photos.find(Boolean);
+  if (cover) { trip.coverMediaId = cover.id; await db.put('trips', trip); }
 
   const entries = [
     [at(0, 11, 25), t('清水の舞台に到着！紅葉がちょうど見頃。'), t('清水寺'), 'wow', [0]],
@@ -173,7 +188,7 @@ export async function createSampleTrip() {
     [at(2, 8, 50), t('千本鳥居、思ったより長い！'), t('伏見稲荷大社'), 'wow', [3]],
   ];
   for (const [dt, text, place, mood, idx] of entries) {
-    await db.put('entries', { tripId: trip.id, datetime: dt.toISOString(), text, place, mood, mediaIds: idx.map((k) => media[k].id) });
+    await db.put('entries', { tripId: trip.id, datetime: dt.toISOString(), text, place, mood, mediaIds: idx.map((k) => photos[k]?.id).filter(Boolean) });
   }
   return trip;
 }

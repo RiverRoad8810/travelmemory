@@ -2,7 +2,7 @@
 import { db } from '../db.js';
 import { h, icon, modal, field, formData, confirmDialog, toast, empty, fmtDate, tripDays, ymd, yen } from '../ui.js';
 import { t } from '../i18n.js';
-import { stayCard } from './stay.js';
+import { stayCard, activityCard } from './stay.js';
 import {
   totalJPY, CARD_W, PAL, CARD_FOOTER_H, cardFont, serifFont, cardFontsReady, cardCanvas, panel, hline, frameLabel, cardIcon,
   fitText, wrapText, cardBackdrop, cardDecor, cardFooter, canvasToPNG, safeName, previewShare,
@@ -295,6 +295,11 @@ export default {
     const staySlot = h('div.sy-slot');
     const renderStay = async () => { const el = await stayCard(trip, plans, renderStay); if (alive) staySlot.replaceChildren(el); };
 
+    // 旅先の体験・チケット（KKday・広告リンク）。日程表の邪魔をしないよう下に置く
+    const actSlot = h('div.sy-slot');
+    const renderAct = () => actSlot.replaceChildren(activityCard(trip, renderAct));
+    renderAct();
+
     root.append(staySlot, h('div.pl-layout',
       h('div.pl-main',
         h('div.section-head',
@@ -302,6 +307,7 @@ export default {
           h('div.toolbar.pl-head-tools', shareBtn, mapBtn, addBtn),
         ),
         itinEl,
+        actSlot,
       ),
       h('aside.pl-side',
         budgetEl,

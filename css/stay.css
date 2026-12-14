@@ -25,6 +25,17 @@
 .sy-btn.main:hover { background: color-mix(in srgb, var(--text) 85%, var(--gold)); }
 .sy-note { font-size: 11px; line-height: 1.7; color: var(--muted); }
 .sy-hide { align-self: center; min-height: 40px; padding: 6px 12px; border: none; background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+/* 体験・チケットを探す（日程表の下の小さめのカード） */
+.sy-act { display: flex; flex-direction: column; gap: 12px; margin-top: 22px; padding: 18px; background: var(--surface); border: 1px solid var(--ink-line); border-radius: 20px; box-shadow: var(--shadow); }
+.sy-act-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.sy-act-head h3 { font-family: var(--serif); font-weight: 500; font-size: 18px; letter-spacing: .04em; }
+.sy-act .sy-lead { overflow-wrap: anywhere; }
+/* ホームの「次の旅」カードの下の 1 行リンク（体験・チケット） */
+.sy-row { display: flex; align-items: center; gap: 10px; max-width: 460px; min-height: 48px; margin: 12px 18px 0; padding: 8px 16px; border: 1px solid var(--ink-line); border-radius: 14px; background: var(--surface); color: var(--text); font-size: 14px; font-weight: 700; }
+.sy-row:hover { background: var(--surface-2); }
+.sy-row-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sy-row .icon { flex-shrink: 0; color: var(--accent); }
+@media (max-width: 760px) { .sy-row { margin: 12px 4px 0; } }
 @media (min-width: 761px) {
   .sy-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 22px; align-items: start; }
   .sy-head, .sy-photo { grid-column: 1; }

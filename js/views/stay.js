@@ -1,21 +1,29 @@
-// 宿泊先を探す（計画の画面に出すカード）  接頭辞: sy-
+// 宿泊先を探す・体験とチケットを探す（計画の画面に出すカード）  接頭辞: sy-
 //   宿がまだ決まっていない旅に、旅先と日程を入れた宿の検索ページへのリンクを出す。
 //   アプリからは何も送らない（ユーザーが押したときに外部サイトを開くだけ）。
-//   楽天トラベルはアフィリエイト（広告）リンク。じゃらん・Booking.com は提携前なので通常のリンク。
+//   楽天トラベルと KKday はアフィリエイト（広告）リンク。じゃらん・Booking.com は提携前なので通常のリンク。
 import { db, mediaURL } from '../db.js';
 import { h, icon, fmtDate, tripDays, ymd } from '../ui.js';
 import { t, lang } from '../i18n.js';
 
 /** 楽天アフィリエイト ID（楽天トラベルのリンクに付ける） */
 const RAKUTEN_AFFILIATE_ID = '5a6c58ad.0dfc70b1.5a6c58ae.1480567a';
-/** 設定の「宿泊先の提案」。'off' で出さない */
+/** KKday の成果リンク（Travelpayouts のプロジェクト「Mobile app」。u に KKday の好きなページを入れられる） */
+const KKDAY_LINK = 'https://tp.media/r?campaign_id=633&marker=817354&p=9074&trs=616667&u=';
+/** 設定の「宿・体験の提案」。'off' でどちらのカードも出さない */
 export const STAY_KEY = 'tm-stay-suggest';
 /** 「宿はもう決まっている」を押した旅の id 一覧 */
 const HIDDEN_KEY = 'tm-stay-hidden';
+/** 体験のカードで「この旅では表示しない」を押した旅の id 一覧 */
+const ACT_HIDDEN_KEY = 'tm-activity-hidden';
 
 const readJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 export const staySuggestOn = () => { try { return localStorage.getItem(STAY_KEY) !== 'off'; } catch { return true; } };
-const hiddenTrips = () => new Set(readJSON(HIDDEN_KEY, []));
+const hiddenTrips = (key = HIDDEN_KEY) => new Set(readJSON(key, []));
+const hideTrip = (tripId, key = HIDDEN_KEY) => {
+  const s = hiddenTrips(key); s.add(tripId);
+  try { localStorage.setItem(key, JSON.stringify([...s])); } catch { /* noop */ }
+};
 
 /** 宿泊の予定（カテゴリ「宿泊」）がもう入っているか */
 const hasStayPlan = (plans) => plans.some((p) => p.category === '宿泊'); // i18n-ok（保存データのカテゴリ名）
@@ -100,10 +108,56 @@ export async function stayCard(trip, plans, onHide) {
       option(t('じゃらん'), t('温泉旅館・国内宿泊を探す'), L.jalan),
       option('Booking.com', t('海外ホテル・宿泊施設を探す'), L.booking)), // i18n-ok（サービス名）
     h('p.sy-note', t('予約・支払いは各サイトで行います。')),
-    h('button.sy-hide', { type: 'button', onclick: () => {
-      const s = hiddenTrips(); s.add(trip.id);
-      try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...s])); } catch { /* noop */ }
-      onHide?.();
-    } }, t('宿はもう決まっている')),
+    h('button.sy-hide', { type: 'button', onclick: () => { hideTrip(trip.id); onHide?.(); } }, t('宿はもう決まっている')),
+  );
+}
+
+const KKDAY_LANG = { ja: 'ja', en: 'en', 'zh-Hant': 'zh-tw', 'zh-Hans': 'zh-cn', ko: 'ko' };
+
+/** 旅先の名前で KKday を検索するページへの成果リンク（日程は送らない） */
+function kkdayLink(area) {
+  const word = encodeURIComponent(area.replace(/[/／\\]+/g, ' ').trim());
+  return KKDAY_LINK + encodeURIComponent(`https://www.kkday.com/${KKDAY_LANG[lang] || 'ja'}/product/productlist/${word}`);
+}
+
+/** サンプルのままの旅か（名前を変えたら自分の旅とみなす）。sampleTitle が無い 1.0.4 以前のサンプルは今の言語の名前で見分ける */
+const isSample = (trip) => trip.title === (trip.sampleTitle || t('サンプル: 京都 紅葉旅'));
+
+/** 体験の提案を出してよい旅か（設定オン・サンプルでない・旅先あり・終わっていない・この旅で非表示にしていない） */
+function canSuggestActivity(trip) {
+  const end = trip.endDate || trip.startDate;
+  return staySuggestOn() && !isSample(trip) && !!(trip.destination || '').trim() && !(end && end < ymd()) && !hiddenTrips(ACT_HIDDEN_KEY).has(trip.id);
+}
+
+/** ホームに出すのは出発の何日前からか */
+const HOME_DAYS = 30;
+
+/** ホームの「次の旅」カードの下に出す 1 行のリンク（出発 30 日前〜旅行中）。出さないときは null */
+export function activityRow(trip) {
+  if (!trip?.startDate || !canSuggestActivity(trip)) return null;
+  const from = new Date(trip.startDate + 'T00:00:00');
+  from.setDate(from.getDate() - HOME_DAYS);
+  if (ymd() < ymd(from)) return null;
+  const area = trip.destination.trim();
+  return h('a.sy-row', { href: kkdayLink(area), target: '_blank', rel: 'noopener noreferrer sponsored' },
+    h('span.sy-row-text', t('{area}の体験・チケットを探す', { area })),
+    h('span.sy-pr', { title: t('広告（アフィリエイトリンク）') }, 'PR'), icon('external', 16)); // i18n-ok（広告表示の記号）
+}
+
+/**
+ * 体験・チケットを探すカード（日程表の下に出す）。出さない条件のときは null。
+ * @param {object} trip
+ * @param {() => void} onHide 「この旅では表示しない」を押したとき
+ */
+export function activityCard(trip, onHide) {
+  if (!canSuggestActivity(trip)) return null;
+  const area = trip.destination.trim();
+
+  return h('section.sy-act', { 'aria-label': t('体験・チケットを探す') },
+    h('div.sy-act-head', h('h3', t('体験・チケットを探す')), h('span.sy-pr', { title: t('広告（アフィリエイトリンク）') }, 'PR')), // i18n-ok（広告表示の記号）
+    h('p.sy-lead', t('{area}のツアー・体験・入場券を KKday で探せます。', { area })),
+    h('a.sy-btn', { href: kkdayLink(area), target: '_blank', rel: 'noopener noreferrer sponsored' }, t('{name}で探す', { name: 'KKday' }), icon('external', 16)),
+    h('p.sy-note', t('予約・支払いは各サイトで行います。')),
+    h('button.sy-hide', { type: 'button', onclick: () => { hideTrip(trip.id, ACT_HIDDEN_KEY); onHide?.(); } }, t('この旅では表示しない')),
   );
 }

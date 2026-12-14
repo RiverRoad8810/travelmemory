@@ -318,8 +318,12 @@ export default {
   "利用規約・プライバシー": "Terms & privacy",
   "思い出をひらく": "Revisit your memories",
   // ---- 宿泊先を探す（v0.13） ----
-  "計画の画面の「宿泊先を探す」から楽天トラベル・じゃらん・Booking.com を開けます。旅先と日程は、押したときに開くページの URL にだけ含まれ、運営者には送られません。楽天トラベルへのリンクは広告（アフィリエイトリンク）で、予約されると運営者に報酬が支払われる場合があります。開いた先では各サイトのプライバシーポリシーが適用されます。この表示は設定の「宿泊先の提案」で消せます。": "\"Find a place to stay\" on the Plans screen can open Rakuten Travel, Jalan and Booking.com. Your destination and dates are only included in the URL of the page you open when you tap, and are never sent to the operator. Links to Rakuten Travel are advertisements (affiliate links); the operator may receive a commission if you book. Each site's privacy policy applies once you open it. You can hide this card with \"Stay suggestions\" in Settings.",
-  "宿泊先の提案": "Stay suggestions",
+  "計画の画面の「宿泊先を探す」から楽天トラベル・じゃらん・Booking.com を、「体験・チケットを探す」（ホームにも表示）から KKday を開けます。旅先と日程（KKday は旅先のみ）は、押したときに開くページの URL にだけ含まれ、運営者には送られません。楽天トラベルと KKday へのリンクは広告（アフィリエイトリンク）で、予約されると運営者に報酬が支払われる場合があります。KKday へは、成果を計測する広告サービス（Travelpayouts など）を経由して移動します。開いた先では各サイトのプライバシーポリシーが適用されます。この表示は設定の「宿・体験の提案」で消せます。": "\"Find a place to stay\" on the Plans screen can open Rakuten Travel, Jalan and Booking.com, and \"Find activities & tickets\" (also on the home screen) can open KKday. Your destination and dates (destination only for KKday) are only included in the URL of the page you open when you tap, and are never sent to the operator. Links to Rakuten Travel and KKday are advertisements (affiliate links); the operator may receive a commission if you book. Links to KKday pass through advertising services that measure referrals (such as Travelpayouts). Each site's privacy policy applies once you open it. You can hide these cards with \"Stay & activity suggestions\" in Settings.",
+  "宿・体験の提案": "Stay & activity suggestions",
+  "体験・チケットを探す": "Find activities & tickets",
+  "{area}のツアー・体験・入場券を KKday で探せます。": "Find tours, activities and tickets for {area} on KKday.",
+  "{area}の体験・チケットを探す": "Find activities & tickets in {area}",
+  "この旅では表示しない": "Hide for this trip",
   "表示": "Show",
   "表示しない": "Hide",
   "{name}で探す": "Search on {name}",
@@ -363,4 +367,5 @@ export default {
   "広告のプライバシー設定": "Ad privacy settings",
   "広告 ID は端末の設定（「設定」→「Google」→「広告」）で削除・リセットできます。": "You can delete or reset your advertising ID in your device settings (Settings → Google → Ads).",
   "広告の設定を開けませんでした。通信状態を確認してください": "Couldn't open ad settings. Check your connection",
+  "広告のトラッキングは、iPhone の「設定」→「プライバシーとセキュリティ」→「トラッキング」でいつでも変更できます。": "You can change ad tracking at any time in iPhone Settings → Privacy & Security → Tracking.",
 };

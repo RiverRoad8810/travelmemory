@@ -4,6 +4,11 @@
 import { db, mediaURL } from '../db.js';
 import { h, icon, toast, confirmDialog, pickFiles, field, fmtDate, ymd, tripDays, fmtDuration } from '../ui.js';
 import { t as tr } from '../i18n.js';
+import { isNative, platform } from '../native.js';
+
+// iPhone アプリ（WKWebView）で要素の全画面 API を呼ぶと WebKit の全画面処理がアプリごと落とす（iOS 27 の TestFlight クラッシュログで確認）。
+// アプリでは画面いっぱいに出ているので全画面 API は使わない。
+const fsUsable = () => !(isNative() && platform() === 'ios') && !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
 
 const DEFAULTS = {
   duration: 5, transition: 'fade', caption: true, date: true, titleCard: true,
@@ -447,6 +452,41 @@ function createPlayer({ trip, show, map, onClose }) {
   const timeouts = new Set();
   const later = (fn, ms) => { const t = setTimeout(() => { timeouts.delete(t); fn(); }, ms); timeouts.add(t); return t; };
 
+  // ---- 画面用の画像（iPhone のメモリ対策） ----
+  // 撮ったままの写真（1200 万画素など）を全画面でアニメーションさせると、iPhone ではメモリ不足でアプリごと落ちる。
+  // 画面に合った大きさに縮めた画像と、ぼかし背景用の小さな画像（CSS の filter: blur を使わずに済む）を作って使う。
+  const made = new Map();   // key -> Promise<url>
+  const madeURLs = [];
+  function makeImage(key, m, maxSide, quality) {
+    if (made.has(key)) return made.get(key);
+    const p = (async () => {
+      const src = mediaURL(m, maxSide <= 64 ? 'thumb' : 'full');
+      try {
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        const w0 = img.naturalWidth, h0 = img.naturalHeight;
+        const k = Math.min(1, maxSide / Math.max(w0, h0));
+        if (k >= 1 && maxSide > 64) return src;
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(w0 * k)); c.height = Math.max(1, Math.round(h0 * k));
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', quality));
+        c.width = c.height = 0;
+        if (!blob) return src;
+        const url = URL.createObjectURL(blob);
+        if (destroyed) { URL.revokeObjectURL(url); return src; }
+        madeURLs.push(url);
+        return url;
+      } catch { return src; }
+    })();
+    made.set(key, p);
+    return p;
+  }
+  const screenSide = () => Math.min(2048, Math.ceil(Math.max(window.innerWidth, window.innerHeight) * Math.min(window.devicePixelRatio || 1, 2)));
+  const screenURL = (m) => makeImage('s:' + m.id, m, screenSide(), 0.9);
+  const softURL = (m) => makeImage('b:' + m.id, m, 8, 0.8);
+
   // ---- BGM ----
   let audio = null, bgmURL = null;
   if (s.bgmBlob) {
@@ -507,7 +547,7 @@ function createPlayer({ trip, show, map, onClose }) {
     h('div.ss-progress', bar),
     flash, endcard,
   );
-  if (!(document.fullscreenEnabled || document.webkitFullscreenEnabled)) fsBtn.hidden = true;
+  if (!fsUsable()) fsBtn.hidden = true;
 
   const prevOverflow = document.body.style.overflow;
   document.body.style.overflow = 'hidden';
@@ -516,6 +556,7 @@ function createPlayer({ trip, show, map, onClose }) {
 
   // ---- 全画面 ----
   function enterFs() {
+    if (!fsUsable()) return;
     const fn = overlay.requestFullscreen || overlay.webkitRequestFullscreen;
     if (!fn) return;
     try {
@@ -597,8 +638,9 @@ function createPlayer({ trip, show, map, onClose }) {
   async function buildLayer(slide) {
     if (slide.kind === 'title') {
       const cover = map.get(trip.coverMediaId) || list.find((m) => m.type === 'image');
+      const bg = cover ? await screenURL(cover) : null;
       const layer = h('div.ss-layer.ss-titlecard',
-        cover ? h('div.ss-frame', h('div.ss-title-bg', { style: { backgroundImage: `url("${mediaURL(cover, 'full')}")` } })) : null,
+        cover ? h('div.ss-frame', h('div.ss-title-bg', { style: { backgroundImage: `url("${bg}")` } })) : null,
         h('div.ss-title-inner',
           trip.destination ? h('p.ss-title-kicker', trip.destination) : null,
           h('h1.ss-title-main', trip.title),
@@ -612,9 +654,10 @@ function createPlayer({ trip, show, map, onClose }) {
     const m = slide.m;
     const cover = shouldCover(m);
     let el;
+    const soft = cover ? null : softURL(m);
     if (m.type === 'image') {
-      if (preloaded?.src === mediaURL(m, 'full')) preloaded = null;
-      el = h('img.ss-media', { src: mediaURL(m, 'full'), alt: m.caption || '', draggable: false });
+      preloaded = null;
+      el = h('img.ss-media', { src: await screenURL(m), alt: m.caption || '', draggable: false });
       try { await Promise.race([el.decode(), wait(4000)]); } catch { /* 破損画像でも続行 */ }
     } else {
       el = h('video.ss-media', { src: mediaURL(m, 'full'), preload: 'auto' });
@@ -625,7 +668,7 @@ function createPlayer({ trip, show, map, onClose }) {
     if (cover) el.classList.add('cover');
     const frame = h('div.ss-frame', el);
     const layer = h('div.ss-layer',
-      cover ? null : h('div.ss-backdrop', { style: { backgroundImage: `url("${mediaURL(m, 'thumb')}")` } }),
+      cover ? null : h('div.ss-backdrop', { style: { backgroundImage: `url("${await soft}")` } }),
       frame,
     );
     const cap = s.caption && m.caption ? m.caption : '';
@@ -687,11 +730,9 @@ function createPlayer({ trip, show, map, onClose }) {
   function preload(i) {
     const sl = slides[i];
     if (sl?.kind !== 'media' || sl.m.type !== 'image') return;
-    const im = new Image();
-    im.decoding = 'async';
-    im.src = mediaURL(sl.m, 'full');
-    im.decode?.().catch(() => {});
-    preloaded = im;
+    // 次の 1 枚を先に縮めておく（作った画像はキャッシュされ、表示のときにそのまま使う）
+    preloaded = screenURL(sl.m);
+    if (!shouldCover(sl.m)) softURL(sl.m);
   }
 
   async function goTo(i, dir = 1) {
@@ -838,6 +879,8 @@ function createPlayer({ trip, show, map, onClose }) {
     if (bgmURL) { URL.revokeObjectURL(bgmURL); bgmURL = null; }
     preloaded = null;
     overlay.remove();
+    // 縮めた画像は表示が消えてから解放する
+    setTimeout(() => { madeURLs.forEach((u) => URL.revokeObjectURL(u)); madeURLs.length = 0; made.clear(); }, 0);
     document.body.style.overflow = prevOverflow;
     onClose?.();
   }

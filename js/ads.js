@@ -18,6 +18,7 @@ let lastOverlay = false; // 直前にモーダルが開いていたか
 let wantScreen = false; // 今の画面が広告を出す画面か
 let observer = null;
 let lastHeight = 0;    // 最後に表示したバナーの高さ（隠したあと戻すときに使う）
+let npa = false;       // パーソナライズしない広告にするか（同意の確認ができなかったとき）
 
 const bannerId = () => {
   const c = ADS.native;
@@ -45,20 +46,43 @@ function setSpace(px) {
   if (dock) { if (h > 0 && !dock.isConnected) document.body.append(dock); else if (h === 0 && dock.isConnected) dock.remove(); }
 }
 
-/** 同意（UMP）→ SDK 初期化。広告を出せないときは false */
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+/** 画面が前に出ている（アプリがアクティブ）まで待つ。WebView が visible を返さない場合に備え、最長 3 秒で先へ進む */
+const whenVisible = () => document.visibilityState === 'visible' ? Promise.resolve()
+  : Promise.race([wait(3000), new Promise((r) => { const f = () => { if (document.visibilityState === 'visible') { document.removeEventListener('visibilitychange', f); r(); } }; document.addEventListener('visibilitychange', f); })]);
+
+/**
+ * iOS: 追跡の許可（ATT）の確認を出す。同意（UMP）の結果に関係なく、広告の SDK を初期化する前に必ず聞く。
+ * iOS はアプリがアクティブでないとき（起動直後など）の要求を黙って無視するので、前に出てから少し待って聞き、
+ * まだ「未決定」のままなら（無視された）もう一度聞く。
+ */
+async function askTracking(ad) {
+  if (platform() !== 'ios') return;
+  try {
+    for (let i = 0; i < 3; i++) {
+      await whenVisible();
+      await wait(i === 0 ? 800 : 1500);
+      const att = await ad.trackingAuthorizationStatus();
+      if (att?.status !== 'notDetermined') return;
+      await ad.requestTrackingAuthorization();
+    }
+  } catch (e) { console.warn('[ads] ATT failed', e); }
+}
+
+/** 同意（UMP）→ 追跡の許可（ATT）→ SDK 初期化。広告を出せないときは false */
 async function start() {
   const ad = AdMob();
   try {
-    let info = await ad.requestConsentInfo();
-    if (info.isConsentFormAvailable && info.status === 'REQUIRED') info = await ad.showConsentForm();
-    if (!info.canRequestAds) return false;
-    // iOS: 追跡の許可（ATT）を、同意フォームのあと・初期化の前に一度だけ聞く。失敗しても広告は出す
-    if (platform() === 'ios') {
-      try {
-        const att = await ad.trackingAuthorizationStatus();
-        if (att?.status === 'notDetermined') await ad.requestTrackingAuthorization();
-      } catch (e) { console.warn('[ads] ATT failed', e); }
-    }
+    let info = null;
+    try {
+      info = await ad.requestConsentInfo();
+      if (info.isConsentFormAvailable && info.status === 'REQUIRED') info = await ad.showConsentForm();
+    } catch (e) { console.warn('[ads] consent failed', e); }
+    await askTracking(ad); // 同意の確認に失敗しても、ATT は必ず聞く
+    // 同意の確認そのものに失敗したとき（iPhone で起きている。AdMob 側の設定・公開前のアプリなど）は、
+    // パーソナライズしない広告（npa）で出す。確認できて「広告不可」と返ったときだけ出さない
+    if (info && !info.canRequestAds) return false;
+    npa = !info;
     await ad.initialize({ initializeForTesting: ADS.native.mode !== 'production' });
     await ad.addListener('bannerAdSizeChanged', (size) => setSpace(visible ? size?.height : 0)); // 隠したあとに届いた通知では帯を出さない
     await ad.addListener('bannerAdFailedToLoad', () => setSpace(0));
@@ -88,7 +112,7 @@ async function apply() {
       shown = true;
       await ad.showBanner({
         adId: bannerId(), adSize: 'ADAPTIVE_BANNER', position: 'BOTTOM_CENTER', margin: 0,
-        isTesting: ADS.native.mode !== 'production',
+        isTesting: ADS.native.mode !== 'production', npa,
       });
     } else if (show) {
       await ad.resumeBanner();
